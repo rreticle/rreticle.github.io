@@ -212,6 +212,67 @@ static void pasteConfig() {
     unsigned first=0; while(first<n && (incoming[first]==' '||incoming[first]=='\r'||incoming[first]=='\n'||incoming[first]=='\t')) ++first;
     if(!valid || !apply(incoming+first,n-first)) error(L"Invalid config. Copy a config from the website and try again.");
 }
+// Export the current mask, including runtime layer toggles and nearest-pixel size.
+static void copyConfig() {
+    static Preset exported;
+    static char code[MaxText];
+    exported=active;
+    exported.w=active.w+resize;exported.h=active.h+resize;
+    for(int y=0;y<exported.h;++y)for(int x=0;x<exported.w;++x) {
+        unsigned char v=active.mask[((2*y+1)*active.h/(2*exported.h))*active.w+(2*x+1)*active.w/(2*exported.w)];
+        if(v==4) v=showCenter?(showFill?4:3):(showFill?1:0);
+        else if(v==5) v=showCenter?(showOutline?5:3):(showOutline?2:0);
+        else if((v==1&&!showFill)||(v==2&&!showOutline)||(v==3&&!showCenter))v=0;
+        exported.mask[y*exported.w+x]=v;
+    }
+    unsigned n=encodeConfig(exported,code,sizeof(code));
+    if(!n){error(L"No visible layers to copy. Enable a reticle layer first.");return;}
+    HANDLE data=GlobalAlloc(2,(n+1)*sizeof(wchar_t)); // GMEM_MOVEABLE
+    if(!data){error(L"Could not allocate clipboard data.");return;}
+    auto text=(wchar_t*)GlobalLock(data);
+    if(!text){GlobalFree(data);error(L"Could not prepare clipboard data.");return;}
+    for(unsigned i=0;i<n;++i)text[i]=(wchar_t)(unsigned char)code[i];
+    text[n]=0;GlobalUnlock(data);
+    if(!OpenClipboard(owner)){GlobalFree(data);error(L"Clipboard unavailable. Try again.");return;}
+    bool ok=EmptyClipboard()&&SetClipboardData(13,data);
+    CloseClipboard();
+    if(!ok){GlobalFree(data);error(L"Could not copy config.");}
+}
+// Native dark menu opt-in. The ordinal exports are undocumented and optional.
+// Restrict to compatible Windows builds and preserve high-contrast mode.
+static void syncMenuTheme(HWND w) {
+    using SetMode=int(WINAPI*)(int);
+    using AllowWindow=bool(WINAPI*)(HWND,bool);
+    using Refresh=void(WINAPI*)();
+    static SetMode setMode=nullptr;
+    static AllowWindow allowWindow=nullptr;
+    static Refresh refreshPolicy=nullptr,flushMenus=nullptr;
+    static bool tried=false;
+    if(!tried){
+        tried=true;
+        struct Version {DWORD size,major,minor,build,platform;wchar_t service[128];} version={};
+        version.size=sizeof(version);
+        using GetVersion=LONG(WINAPI*)(Version*);
+        auto ntdll=GetModuleHandleW(L"ntdll.dll");
+        auto getVersion=ntdll?(GetVersion)GetProcAddress(ntdll,"RtlGetVersion"):nullptr;
+        if(getVersion&&getVersion(&version)==0&&version.major==10&&version.build>=18362){
+            auto ux=LoadLibraryExW(L"uxtheme.dll",0,0x800); // system32 only
+            if(ux){
+                setMode=(SetMode)GetProcAddress(ux,(const char*)(UPTR)135);
+                allowWindow=(AllowWindow)GetProcAddress(ux,(const char*)(UPTR)133);
+                refreshPolicy=(Refresh)GetProcAddress(ux,(const char*)(UPTR)104);
+                flushMenus=(Refresh)GetProcAddress(ux,(const char*)(UPTR)136);
+            }
+        }
+    }
+    if(!setMode)return;
+    struct HighContrast {UINT cbSize,dwFlags;LPWSTR scheme;} hc={sizeof(HighContrast),0,nullptr};
+    bool high=SystemParametersInfoW(0x42,sizeof(hc),&hc,0)&&(hc.dwFlags&1);
+    if(refreshPolicy)refreshPolicy();
+    setMode(high?0:1); // Default or AllowDark: follow the OS preference.
+    if(w&&allowWindow)allowWindow(w,!high);
+    if(flushMenus)flushMenus();
+}
 static void addTray() {
     tray={}; tray.cbSize=sizeof(tray); tray.hWnd=owner; tray.uID=1;
     tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP; tray.uCallbackMessage=WM_APP+1;
@@ -226,7 +287,7 @@ static void toggle() {
     if (!render()) { enabled=false; stop(); error(L"The reticle could not be started."); }
     remember();
 }
-enum { Enable=1, Load=2, Quit=3, Fill=4, Outline=5, Center=6, Larger=7, Smaller=8, Quick=10, Configure=11 };
+enum { Enable=1, Load=2, Quit=3, Fill=4, Outline=5, Center=6, Larger=7, Smaller=8, Quick=10, Configure=11, CopyConfig=12 };
 static bool hasKind(int k) {
     for(int i=0;i<active.w*active.h;++i) if(active.mask[i]==k || (active.mask[i]==4 && (k==1||k==3)) || (active.mask[i]==5 && (k==2||k==3))) return true;
     return false;
@@ -243,18 +304,22 @@ static bool hotkeys(bool on) {
     return true;
 }
 static void configure() {
-    static wchar_t path[32768];
-    DWORD n=GetModuleFileNameW(0,path,32768);
-    if(!n || n>=32750) return;
-    while(n && path[n-1]!=L'\\') --n;
-    const wchar_t page[]=L"index.html";
-    for(unsigned i=0;i<sizeof(page)/sizeof(wchar_t);++i) path[n+i]=page[i];
-    if((UPTR)ShellExecuteW(owner,L"open",path,0,0,SW_SHOW)<=32)
-        error(L"Open the bundled index.html in your browser to configure a reticle.");
+    if (MessageBoxW(owner, L"Open rreticle.github.io in your default browser with your current reticle settings?",
+                    L"Open rreticle configurator?", MB_YESNO | MB_ICONINFORMATION | MB_DEFBUTTON2) != IDYES)
+        return;
+    static char url[MaxText + 64];
+    static wchar_t target[sizeof(url)];
+    const unsigned layers = (showFill ? 1 : 0) | (showOutline ? 2 : 0) | (showCenter ? 4 : 0);
+    const unsigned n = configureUrl(active, resize, layers, url, sizeof(url));
+    if (!n) { error(L"Could not encode the current configuration."); return; }
+    for (unsigned i = 0; i <= n; ++i) target[i] = url[i];
+    if ((UPTR)ShellExecuteW(owner, L"open", target, 0, 0, SW_SHOW) <= 32)
+        error(L"Could not open the configurator in your browser.");
 }
 static void action(int id) {
     if(id==Enable) { toggle(); return; }
     if(id==Load) { pasteConfig(); return; }
+    if(id==CopyConfig) { copyConfig(); return; }
     if(id==Configure) { configure(); return; }
     if(id==Quit) { DestroyWindow(owner); return; }
     if(id==Quick) {
@@ -278,6 +343,7 @@ static void action(int id) {
     remember();
 }
 static void menu(HWND w) {
+    syncMenuTheme(w);
     POINT p; GetCursorPos(&p);
     HMENU m=CreatePopupMenu();
     if(!m) return;
@@ -286,6 +352,7 @@ static void menu(HWND w) {
     AppendMenuW(m,MF_SEPARATOR,0,0);
     AppendMenuW(m,MF_STRING,Configure,L"Configure...");
     AppendMenuW(m,MF_STRING,Load,L"Paste config");
+    AppendMenuW(m,MF_STRING,CopyConfig,L"Copy current config");
     AppendMenuW(m,MF_SEPARATOR,0,0);
     AppendMenuW(m,MF_STRING,Quit,L"Exit");
     SetForegroundWindow(w);
@@ -322,6 +389,7 @@ static bool registerClass(const wchar_t* name,WNDPROC proc) {
 extern "C" void WINAPI entry() {
     instance=GetModuleHandleW(0);
     SetProcessDpiAwarenessContext((HANDLE)(long long)-4);
+    syncMenuTheme(nullptr);
     int argc=0; auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     unsigned n=argc==2?readFile(argv[1]):0;
     if(argv) LocalFree(argv);

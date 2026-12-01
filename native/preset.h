@@ -92,6 +92,27 @@ inline bool parsePreset(const char* text, unsigned n, Preset& c) {
     r.space();
     return any && r.p == r.end;
 }
+// Encode a validated preset using the same compact format as the web editor.
+inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
+    const char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const int fields[]={c.w,c.h,c.x,c.y,c.contrast,c.saturation,c.amount,c.bias[0],c.bias[1],c.bias[2],c.opacity,c.modulation,c.customOutline,c.outline[0],c.outline[1],c.outline[2],c.center[0],c.center[1],c.center[2]};
+    const int lo[]={1,1,-500,-500,100,0,0,-500,-500,-500,10,0,0,0,0,0,0,0,0};
+    if(cap<43 || c.w<1 || c.h<1 || c.w>Limit || c.h>Limit) return 0;
+    unsigned n=0;
+    out[n++]='r';out[n++]='r';out[n++]='1';out[n++]=':';
+    for(int i=0;i<19;++i) {
+        int v=fields[i]-lo[i];if(v<0||v>4095)return 0;
+        out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];
+    }
+    bool any=false;int total=c.w*c.h;
+    for(int i=0;i<total;) {
+        int v=c.mask[i],run=1;if(v>5||n>=cap)return 0;
+        any|=v!=0;
+        while(run<10&&i+run<total&&c.mask[i+run]==v)++run;
+        out[n++]=alphabet[v*10+run-1];i+=run;
+    }
+    return any?n:0;
+}
 inline void matrix(const Preset& c, float (&m)[5][5], bool outline) {
     for (auto& row:m) for (float& v:row) v=0;
     const float lum[3]={.2126f,.7152f,.0722f};
@@ -101,4 +122,30 @@ inline void matrix(const Preset& c, float (&m)[5][5], bool outline) {
         m[i][j]=(-k*(lum[i]*(1-s)+(i==j?s:0))*a+(i==j?1-a:0))*(1-mod);
     for (int j=0;j<3;++j) m[4][j]=((1+k)*.5f+c.bias[j]/1000.f)*a*(1-mod)+mod;
     m[3][3]=m[4][4]=1;
+}
+
+// Put the original mask and current tray overrides in the fragment so that
+// hidden layers can be enabled again in the editor.
+inline unsigned configureUrl(const Preset& preset, int resize, unsigned layers, char* url, unsigned capacity) {
+    constexpr char prefix[] = "https://rreticle.github.io/#config=";
+    const int width = preset.w + resize, height = preset.h + resize;
+    // Reserve the largest possible suffix: &w=96&h=96&layers=7 and a terminator.
+    constexpr unsigned suffixCapacity = sizeof("&w=96&h=96&layers=7");
+    unsigned pos = sizeof(prefix) - 1;
+    if (width < 1 || width > Limit || height < 1 || height > Limit || layers > 7 ||
+        capacity <= pos + suffixCapacity) return 0;
+    for (unsigned i = 0; i < pos; ++i) url[i] = prefix[i];
+    const unsigned size = encodeConfig(preset, url + pos, capacity - pos - suffixCapacity);
+    if (!size) return 0;
+    pos += size;
+    auto append = [&](const char* s) { while (*s) url[pos++] = *s++; };
+    auto number = [&](int value) {
+        if (value >= 10) url[pos++] = char('0' + value / 10);
+        url[pos++] = char('0' + value % 10);
+    };
+    append("&w="); number(width);
+    append("&h="); number(height);
+    append("&layers="); number(layers);
+    url[pos] = 0;
+    return pos;
 }
