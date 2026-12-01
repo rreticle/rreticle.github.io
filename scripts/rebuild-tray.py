@@ -180,9 +180,7 @@ Build using Python 3, Clang and LLD: python native/build.py, then python package
 '''
 for name in native:files['native/'+name]=sources[name].encode()
 for name in ['web/index.template.html','README.md','package.py']:files[name]=sources[name].encode()
-# Include the same-origin screenshots for offline inspection of the source archive.
-for asset in (root/'assets/gallery').glob('*'):
-    if asset.is_file():files[asset.relative_to(root).as_posix()]=asset.read_bytes()
+# Keep the source archive compact; screenshots are separately hosted site assets.
 archive=io.BytesIO()
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as z:
     for name,data in files.items():z.writestr(name,data)
