@@ -70,12 +70,12 @@ function decodeConfig(text){
 }
 function transform(p,color,outline){const [k,s,a,...bias]=p.filter.map(v=>v/1000),lum=color[0]*.2126+color[1]*.7152+color[2]*.0722,mod=outline?p.outline[1]/100:0;return color.map((v,i)=>Math.round(Math.min(255,Math.max(0,((1-a)*v+a*(127.5+k*(127.5-(s*v+(1-s)*lum))+255*bias[i]))*(1-mod)+255*mod))));}
 function backdrop(ctx,W,H){
- const gr=ctx.createLinearGradient(0,0,W,H);gr.addColorStop(0,'#293c49');gr.addColorStop(.53,'#738c8a');gr.addColorStop(1,'#b5a88c');ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
- const poly=(c,pts)=>{ctx.fillStyle=c;ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x*W,y*H):ctx.moveTo(x*W,y*H));ctx.closePath();ctx.fill()};
- poly('#3a4b52',[[0,0],[.22,0],[.37,.49],[.37,.76],[0,1]]);poly('#45595e',[[.22,0],[.37,.18],[.37,.76],[.22,.82]]);poly('#253238',[[0,.82],[.37,.67],[.63,.67],[1,.88],[1,1],[0,1]]);poly('#a99d82',[[.71,0],[1,0],[1,.88],[.71,.65]]);poly('#746f60',[[.63,.19],[.71,0],[.71,.65],[.63,.72]]);poly('#566c69',[[.37,.38],[.63,.38],[.63,.67],[.37,.67]]);poly('#8b9c8c',[[.37,.18],[.63,.18],[.63,.38],[.37,.38]]);
- // A few restrained architectural edges give the filter both light and dark detail.
- ctx.strokeStyle='#ffffff13';ctx.lineWidth=Math.max(1,W/600);for(const x of [.09,.19,.81,.91]){ctx.beginPath();ctx.moveTo(x*W,0);ctx.lineTo(x*W,H*.75);ctx.stroke()}
- ctx.strokeStyle='#ffffff19';for(const x of [.18,.34,.66,.82]){ctx.beginPath();ctx.moveTo(W*.5,H*.67);ctx.lineTo(W*x,H);ctx.stroke()}
+ const gr=ctx.createLinearGradient(0,0,W,0);
+ gr.addColorStop(0,'#ff0000');gr.addColorStop(.5,'#00ff00');gr.addColorStop(1,'#0000ff');
+ ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+ const shade=ctx.createLinearGradient(0,0,0,H);
+ shade.addColorStop(0,'rgba(255,255,255,0.85)');shade.addColorStop(.5,'rgba(255,255,255,0)');shade.addColorStop(1,'rgba(0,0,0,0.9)');
+ ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
 }
 function draw(){let p=current=make(),cv=$('preview'),rect=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;if(rect.width>0){cv.width=Math.max(1,Math.round(rect.width*dpr));cv.height=Math.max(1,Math.round(rect.height*dpr))}let ctx=cv.getContext('2d',{willReadFrequently:true}),W=cv.width,H=cv.height;ctx.imageSmoothingEnabled=false;
  if(picture){let s=Math.max(W/picture.width,H/picture.height);ctx.drawImage(picture,(W-picture.width*s)/2,(H-picture.height*s)/2,picture.width*s,picture.height*s)}else backdrop(ctx,W,H);
