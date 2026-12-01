@@ -199,9 +199,9 @@ function notify(t){$('notice').textContent=t;$('sourceNotice').textContent=t}fun
 async function copy(text){try{await navigator.clipboard.writeText(text);notify('Copied.')}catch{let a=document.createElement('textarea');a.value=text;document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();notify(ok?'Copied.':'Clipboard unavailable; select and copy manually.')}}
 for(let e of document.querySelectorAll('.right input,.right select'))e.addEventListener('input',()=>{if(e.id==='filter'&&val('filter')==='Custom')$('advanced').open=true;ui()});$('zoom').onchange=draw;// Update these three publisher image URLs and credits to refresh the annual gallery.
 const backgrounds=[
- {title:'VALORANT · Corrode',credit:'Riot Games',source:'https://playvalorant.com/en-us/maps/',urls:['https://cmsassets.rgpub.io/sanity/images/dsfx7636/news_live/a447a37c0b12f6f4341c52fcbc582cc468c6bf94-915x515.jpg?accountingTag=VAL']},
- {title:'Counter-Strike 2 · Dust II',credit:'Valve',source:'https://www.counter-strike.net/cs2',urls:['https://cdn.fastly.steamstatic.com/apps/csgo/images/csgo_react/cs2/maps/dust2_double_doors_s2.jpg','https://cdn.akamai.steamstatic.com/apps/csgo/images/csgo_react/cs2/maps/dust2_double_doors_s2.jpg']},
- {title:'Overwatch · Midtown',credit:'Blizzard Entertainment',source:'https://overwatch.blizzard.com/en-us/media/image/midtown-screenshot-001/',urls:["https://images.blz-contentstack.com/v3/assets/blt2477dcaf4ebd440c/blt32ee2e586ba508c5/62298aff9485354f9b460bd0/midtown_screenshot_01.png?auto=webp","https://images.blz-contentstack.com/v3/assets/blt2477dcaf4ebd440c/blt32ee2e586ba508c5/62298aff9485354f9b460bd0/midtown_screenshot_01.png"]}
+ {title:'VALORANT · Corrode',credit:'Riot Games',source:'https://playvalorant.com/en-us/maps/',urls:['assets/gallery/corrode.jpg']},
+ {title:'Counter-Strike 2 · Dust II',credit:'Valve',source:'https://www.counter-strike.net/cs2',urls:['assets/gallery/dust2.jpg']},
+ {title:'Overwatch · Midtown',credit:'Blizzard Entertainment',source:'https://overwatch.blizzard.com/en-us/media/image/midtown-screenshot-001/',urls:['assets/gallery/midtown.png']}
 ];
 let backgroundIndex=0,backgroundRequest=0,remotePicture=null,galleryStatus='loading';
 const backgroundCache=new Map();
