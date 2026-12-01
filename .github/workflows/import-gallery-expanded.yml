@@ -1,0 +1,64 @@
+name: Import Deadlock and Marvel Rivals gallery
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/import-gallery-expanded.yml'
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Import original map images
+        run: |
+          python3 - <<'PY'
+          import pathlib, urllib.request, re, json
+          root = pathlib.Path('assets/gallery')
+          root.mkdir(parents=True, exist_ok=True)
+          sources = [
+              ("Deadlock · New York", "Valve", "https://store.steampowered.com/app/1422450/Deadlock/", "deadlock.jpg", "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/1422450/caaf254176430d69244b99e565d3d56559f1743b/ss_caaf254176430d69244b99e565d3d56559f1743b.1920x1080.jpg"),
+              ("Marvel Rivals · Shin-Shibuya", "Marvel / NetEase Games", "https://www.marvelrivals.com/index.html", "shin-shibuya.jpg", "https://r.res.easebar.com/pic/20250117/15d2a8ff-4fbf-4323-a30f-bdf8f27744b1.jpg")
+          ]
+          for title, credit, source, filename, url in sources:
+              req = urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0','Accept':'image/jpeg,image/*'})
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  data = response.read(20*1024*1024+1)
+              if not data.startswith(bytes.fromhex('ffd8ff')) or not 1024<len(data)<=20*1024*1024:
+                  raise RuntimeError('Invalid JPEG: '+title)
+              (root/filename).write_bytes(data)
+              print(title, len(data))
+          index = pathlib.Path('index.html')
+          html = index.read_text(encoding='utf-8')
+          def update_gallery(text):
+              start = text.index('const backgrounds=')
+              end = text.index('let backgroundIndex', start)
+              block = text[start:end]
+              for title, credit, source, filename, url in sources:
+                  if title in block: continue
+                  entry = " {title:"+json.dumps(title,ensure_ascii=False)+",credit:"+json.dumps(credit)+",source:"+json.dumps(source)+",urls:["+json.dumps('assets/gallery/'+filename)+"]}"
+                  block = block.rstrip()
+                  assert block.endswith('];')
+                  block = block[:-2].rstrip()+',\n'+entry+'\n];\n'
+              return text[:start]+block+text[end:]
+          start=html.index('const sources=')
+          end=html.index('\n',start)
+          line=html[start:end]
+          split=line.rindex(', nativeNames=')
+          embedded=json.loads(line[len('const sources='):split])
+          embedded['web/index.template.html']=update_gallery(embedded['web/index.template.html'])
+          prefix=update_gallery(html[:start])
+          index.write_text(prefix+'const sources='+json.dumps(embedded,ensure_ascii=True).replace('<','\\u003c')+line[split:]+html[end:],encoding='utf-8')
+          PY
+      - name: Commit local gallery
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/gallery index.html
+          git diff --cached --quiet && exit 0
+          git commit -m "Add local Deadlock and Marvel Rivals map screenshots"
+          git push origin HEAD:main
