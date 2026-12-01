@@ -347,8 +347,11 @@ static void menu(HWND w) {
     POINT p; GetCursorPos(&p);
     HMENU m=CreatePopupMenu();
     if(!m) return;
-    AppendMenuW(m,MF_STRING|(enabled?MF_CHECKED:0),Enable,quickKeys?L"Enabled\tCtrl+Alt+R":L"Enabled");
-    AppendMenuW(m,MF_STRING|(quickKeys?MF_CHECKED:0),Quick,L"Enable hotkeys");
+    const wchar_t* reticleAction = enabled ? L"Hide reticle" : L"Show reticle";
+    if (quickKeys)
+        reticleAction = enabled ? L"Hide reticle\tCtrl+Alt+R" : L"Show reticle\tCtrl+Alt+R";
+    AppendMenuW(m, MF_STRING, Enable, reticleAction);
+    AppendMenuW(m, MF_STRING, Quick, quickKeys ? L"Disable hotkeys" : L"Enable hotkeys");
     AppendMenuW(m,MF_SEPARATOR,0,0);
     AppendMenuW(m,MF_STRING,Configure,L"Configure...");
     AppendMenuW(m,MF_STRING,Load,L"Paste config");
