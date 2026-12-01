@@ -1,0 +1,104 @@
+#pragma once
+// The preset is data, never executable code. All dimensions are physical pixels.
+constexpr int Limit = 96, MaxText = 12000;
+struct Preset {
+    int w, h, x, y, contrast, saturation, amount, bias[3];
+    int opacity, modulation, customOutline, outline[3], center[3];
+    unsigned char mask[Limit * Limit]; // 0 empty, 1 filter, 2 outline, 3 color, 4 color over fill, 5 color over outline
+};
+struct Reader {
+    const char* p;
+    const char* end;
+    void space() { while (p < end && (*p == ' ' || *p == '\r' || *p == '\n' || *p == '\t')) ++p; }
+    bool word(const char* s) {
+        space();
+        while (*s) if (p == end || *p++ != *s++) return false;
+        return p == end || *p == ' ' || *p == '\r' || *p == '\n' || *p == '\t';
+    }
+    bool number(int& v, int lo, int hi) {
+        space();
+        bool negative = p < end && *p == '-';
+        if (negative) ++p;
+        if (p == end || *p < '0' || *p > '9') return false;
+        int n = 0;
+        while (p < end && *p >= '0' && *p <= '9') {
+            n = n * 10 + *p++ - '0';
+            if (n > 100000) return false;
+        }
+        if (p < end && *p != ' ' && *p != '\r' && *p != '\n' && *p != '\t') return false;
+        v = negative ? -n : n;
+        return v >= lo && v <= hi;
+    }
+};
+// Compact config: rr1: + 19 fixed-width base64url integers + pixel runs.
+// A run digit encodes pixel value * 10 + run length - 1. No decompression library.
+inline int digit(char c) {
+    return c>='A'&&c<='Z'?c-'A':c>='a'&&c<='z'?c-'a'+26:
+        c>='0'&&c<='9'?c-'0'+52:c=='-'?62:c=='_'?63:-1;
+}
+inline bool parseConfig(const char* text,unsigned n,Preset& c) {
+    if(n<43 || n>MaxText || text[0]!='r'||text[1]!='r'||text[2]!='1'||text[3]!=':') return false;
+    int* fields[]={&c.w,&c.h,&c.x,&c.y,&c.contrast,&c.saturation,&c.amount,
+        &c.bias[0],&c.bias[1],&c.bias[2],&c.opacity,&c.modulation,&c.customOutline,
+        &c.outline[0],&c.outline[1],&c.outline[2],&c.center[0],&c.center[1],&c.center[2]};
+    const int lo[]={1,1,-500,-500,100,0,0,-500,-500,-500,10,0,0,0,0,0,0,0,0};
+    const int hi[]={96,96,500,500,1500,1500,1000,500,500,500,100,100,1,255,255,255,255,255,255};
+    unsigned pos=4;
+    for(int i=0;i<19;++i) {
+        int a=digit(text[pos++]),b=digit(text[pos++]);
+        if(a<0||b<0) return false;
+        *fields[i]=lo[i]+64*a+b;
+        if(*fields[i]>hi[i]) return false;
+    }
+    int used=0,total=c.w*c.h; bool any=false;
+    while(pos<n) {
+        int d=digit(text[pos++]);
+        if(d<0||d>=60||used+d%10+1>total) return false;
+        int k=d/10; any|=k!=0;
+        for(int j=0;j<d%10+1;++j) c.mask[used++]=(unsigned char)k;
+    }
+    return any&&used==total;
+}
+inline bool parsePreset(const char* text, unsigned n, Preset& c) {
+    if (!n || n > MaxText) return false;
+    if(n>=4 && text[0]=='r' && text[1]=='r' && text[2]=='1' && text[3]==':') return parseConfig(text,n,c);
+    Reader r{text, text+n};
+    int version;
+    if (!r.word("rreticle") || !r.number(version,1,1) ||
+        !r.word("size") || !r.number(c.w,1,Limit) || !r.number(c.h,1,Limit) ||
+        !r.word("offset") || !r.number(c.x,-500,500) || !r.number(c.y,-500,500) ||
+        !r.word("filter") || !r.number(c.contrast,100,1500) ||
+        !r.number(c.saturation,0,1500) || !r.number(c.amount,0,1000)) return false;
+    for (int& b : c.bias) if (!r.number(b,-500,500)) return false;
+    if (!r.word("outline") || !r.number(c.opacity,10,100) ||
+        !r.number(c.modulation,0,100) || !r.number(c.customOutline,0,1)) return false;
+    for (int& v : c.outline) if (!r.number(v,0,255)) return false;
+    if (!r.word("center")) return false;
+    for (int& v : c.center) if (!r.number(v,0,255)) return false;
+    if (!r.word("mask")) return false;
+    bool any = false;
+    for (int y=0; y<c.h; ++y) {
+        r.space();
+        for (int x=0; x<c.w; ++x) {
+            if (r.p == r.end) return false;
+            char k = *r.p++;
+            unsigned char v = k=='.'?0:k=='I'?1:k=='O'?2:k=='C'?3:k=='B'?4:k=='P'?5:255;
+            if (v==255) return false;
+            c.mask[y*c.w+x] = v;
+            any |= v!=0;
+        }
+        if (r.p < r.end && *r.p!='\n' && *r.p!='\r') return false;
+    }
+    r.space();
+    return any && r.p == r.end;
+}
+inline void matrix(const Preset& c, float (&m)[5][5], bool outline) {
+    for (auto& row:m) for (float& v:row) v=0;
+    const float lum[3]={.2126f,.7152f,.0722f};
+    float k=c.contrast/1000.f, s=c.saturation/1000.f, a=c.amount/1000.f;
+    float mod=outline?c.modulation/100.f:0;
+    for (int i=0;i<3;++i) for (int j=0;j<3;++j)
+        m[i][j]=(-k*(lum[i]*(1-s)+(i==j?s:0))*a+(i==j?1-a:0))*(1-mod);
+    for (int j=0;j<3;++j) m[4][j]=((1+k)*.5f+c.bias[j]/1000.f)*a*(1-mod)+mod;
+    m[3][3]=m[4][4]=1;
+}

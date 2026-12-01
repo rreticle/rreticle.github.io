@@ -1,0 +1,369 @@
+#include "winmini.h"
+#include "preset.h"
+
+extern "C" void* memset(void* p,int c,SIZE_T n) {
+    auto d=(volatile BYTE*)p; while(n--) *d++=(BYTE)c; return p;
+}
+extern "C" void* memcpy(void* p,const void* q,SIZE_T n) {
+    auto d=(volatile BYTE*)p; auto s=(const volatile BYTE*)q;
+    while(n--) *d++=*s++; return p;
+}
+extern "C" int _fltused=0;
+
+static const wchar_t* Class=L"rreticle.runtime.05";
+static const wchar_t* Key=L"Software\\rreticle";
+static const char Default[]=
+    "rreticle 1\nsize 12 12\noffset 0 0\nfilter 1000 1000 1000 0 0 0\n"
+    "outline 100 60 0 194 154 255\ncenter 114 239 180\nmask\n"
+    "............\n............\n............\n............\n............\n"
+    "IIIIIII.....\nIIIIIII.....\n.....II.....\n.....II.....\n.....II.....\n.....II.....\n.....II.....\n";
+static HINSTANCE instance;
+static HWND owner;
+static HICON icon;
+static UINT taskbar;
+static bool enabled=true, trayAdded=false, magnification=false;
+static Preset active, candidate, previous;
+static bool showFill=true, showOutline=true, showCenter=true, quickKeys=false;
+static int resize=0, width, height;
+static unsigned char visible[Limit*Limit];
+static char saved[MaxText], incoming[MaxText];
+static unsigned savedSize;
+static RECT source;
+struct Layer { HWND host, mag; COLORREF color; };
+static Layer layers[3];
+static NOTIFYICONDATAW tray;
+
+static void error(const wchar_t* message) {
+    MessageBoxW(owner,message,L"rreticle",MB_OK|MB_ICONERROR);
+}
+static void remember() {
+    HKEY key;
+    if (!RegCreateKeyExW(HKEY_CURRENT_USER,Key,0,0,0,KEY_WRITE,0,&key,0)) {
+        RegSetValueExW(key,L"Preset",0,REG_BINARY,(BYTE*)saved,savedSize);
+        DWORD options=(showFill?1:0)|(showOutline?2:0)|(showCenter?4:0)|(quickKeys?8:0);
+        RegSetValueExW(key,L"Options",0,4,(BYTE*)&options,4);
+        RegSetValueExW(key,L"Resize",0,4,(BYTE*)&resize,4);
+        DWORD on=enabled;
+        RegSetValueExW(key,L"Enabled",0,4,(BYTE*)&on,sizeof(on));
+        RegCloseKey(key);
+    }
+}
+static void restore() {
+    memcpy(saved,Default,sizeof(Default)-1);
+    savedSize=sizeof(Default)-1;
+    parsePreset(saved,savedSize,active);
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,Key,0,KEY_READ,&key)) return;
+    DWORD type=0,n=MaxText,on=1;
+    candidate={};
+    if (!RegQueryValueExW(key,L"Preset",0,&type,(BYTE*)incoming,&n) &&
+        type==REG_BINARY && parsePreset(incoming,n,candidate)) {
+        active=candidate; memcpy(saved,incoming,n); savedSize=n;
+    }
+    n=sizeof(on);
+    if (!RegQueryValueExW(key,L"Enabled",0,&type,(BYTE*)&on,&n) && type==4 && n==4)
+        enabled=on!=0;
+    DWORD options=7; n=4;
+    if (!RegQueryValueExW(key,L"Options",0,&type,(BYTE*)&options,&n) && type==4 && n==4) {
+        showFill=options&1; showOutline=options&2; showCenter=options&4; quickKeys=options&8;
+    }
+    int z=0; n=4;
+    if (!RegQueryValueExW(key,L"Resize",0,&type,(BYTE*)&z,&n) && type==4 && n==4 &&
+        z>=-94 && z<=94 && active.w+z>=1 && active.h+z>=1 && active.w+z<=Limit && active.h+z<=Limit) resize=z;
+    RegCloseKey(key);
+}
+static HRGN region(int kind) {
+    HRGN result=CreateRectRgn(0,0,0,0);
+    if (!result) return 0;
+    for (int y=0;y<height;++y) for (int x=0;x<width;) {
+        if (visible[y*width+x]!=kind) { ++x; continue; }
+        int left=x;
+        while (x<width && visible[y*width+x]==kind) ++x;
+        HRGN run=CreateRectRgn(left,y,x,y+1);
+        if (!run || !CombineRgn(result,result,run,RGN_OR)) {
+            if(run) DeleteObject(run); DeleteObject(result); return 0;
+        }
+        DeleteObject(run);
+    }
+    return result;
+}
+static LRESULT WINAPI layerProc(HWND w,UINT m,WPARAM a,LPARAM b) {
+    if (m==WM_NCHITTEST) return HTTRANSPARENT;
+    if (m==WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (m==WM_ERASEBKGND) return 1;
+    if (m==WM_PAINT) {
+        PAINTSTRUCT p;
+        HDC dc=BeginPaint(w,&p);
+        for (auto& l:layers) if (l.host==w && !l.mag) {
+            RECT rc={0,0,width,height};
+            HBRUSH brush=CreateSolidBrush(l.color);
+            FillRect(dc,&rc,brush); DeleteObject(brush);
+        }
+        EndPaint(w,&p); return 0;
+    }
+    return DefWindowProcW(w,m,a,b);
+}
+static void stop() {
+    KillTimer(owner,1);
+    for (auto& l:layers) { if(l.host) DestroyWindow(l.host); l={}; }
+}
+static bool refresh() {
+    bool ok=true;
+    for (auto& l:layers) if (l.mag) {
+        ok=MagSetWindowSource(l.mag,source)&&ok;
+        ok=InvalidateRect(l.mag,0,FALSE)&&ok;
+    }
+    return ok;
+}
+static bool render() {
+    stop();
+    if (!enabled) return true;
+    width=active.w+resize; height=active.h+resize;
+    if (width<1 || height<1 || width>Limit || height>Limit) return false;
+    bool kinds[4]={};
+    for (int y=0;y<height;++y) for(int x=0;x<width;++x) {
+        unsigned char v=active.mask[((2*y+1)*active.h/(2*height))*active.w+(2*x+1)*active.w/(2*width)];
+        if(v>=4) v=showCenter?3:v==4?1:2;
+        if ((v==1&&!showFill)||(v==2&&!showOutline)||(v==3&&!showCenter)) v=0;
+        visible[y*width+x]=v; kinds[v]=true;
+    }
+    int x=GetSystemMetrics(SM_CXSCREEN)/2+active.x-width/2;
+    int y=GetSystemMetrics(SM_CYSCREEN)/2+active.y-height/2;
+    source={x,y,x+width,y+height};
+    for (int i=0;i<3;++i) {
+        if (!kinds[i+1]) continue;
+        auto& l=layers[i];
+        const int* rgb=i==1?active.outline:active.center;
+        l.color=RGB(rgb[0],rgb[1],rgb[2]);
+        l.host=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|
+            WS_EX_LAYERED|WS_EX_NOACTIVATE,L"rreticle.layer",L"",WS_POPUP|WS_CLIPCHILDREN,
+            x,y,width,height,0,0,instance,0);
+        if (!l.host) goto fail;
+        if (!SetLayeredWindowAttributes(l.host,0,i==1?(BYTE)((active.opacity*255+50)/100):255,LWA_ALPHA)) goto fail;
+        HRGN shape=region(i+1);
+        if (!shape) goto fail;
+        if (!SetWindowRgn(l.host,shape,FALSE)) { DeleteObject(shape); goto fail; }
+        if (i==0 || (i==1 && !active.customOutline)) {
+            if (!magnification) goto fail;
+            l.mag=CreateWindowExW(0,L"Magnifier",L"",WS_CHILD|WS_VISIBLE,
+                0,0,width,height,l.host,0,instance,0);
+            MAGTRANSFORM t={}; t.v[0][0]=t.v[1][1]=t.v[2][2]=1;
+            MAGCOLOREFFECT effect;
+            matrix(active,effect.v,i==1);
+            if (!l.mag || !MagSetWindowTransform(l.mag,&t) || !MagSetColorEffect(l.mag,&effect)) goto fail;
+        }
+    }
+    {
+        HWND exclude[3]; int n=0;
+        for (auto& l:layers) if (l.host) exclude[n++]=l.host;
+        for (auto& l:layers) if (l.mag && !MagSetWindowFilterList(l.mag,MW_FILTERMODE_EXCLUDE,n,exclude)) goto fail;
+    }
+    if (!refresh()) goto fail;
+    for (auto& l:layers) if (l.host && !SetWindowPos(l.host,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW)) goto fail;
+    // Static color-only masks need no refresh timer.
+    if ((layers[0].mag || layers[1].mag) && !SetTimer(owner,1,10,0)) goto fail;
+    return true;
+fail:
+    stop(); return false;
+}
+static bool apply(const char* text,unsigned n) {
+    candidate={};
+    if (!parsePreset(text,n,candidate)) return false;
+    previous=active;
+    int oldResize=resize; bool f=showFill,o=showOutline,c=showCenter;
+    resize=0; showFill=showOutline=showCenter=true;
+    active=candidate;
+    if (!render()) {
+        active=previous; resize=oldResize; showFill=f; showOutline=o; showCenter=c;
+        if (!render()) { enabled=false; stop(); remember(); }
+        return false;
+    }
+    memcpy(saved,text,n); savedSize=n; remember(); return true;
+}
+static unsigned readFile(const wchar_t* path) {
+    if(!path || (path[0]==L'\\' && path[1]==L'\\')) return 0;
+    HANDLE file=CreateFileW(path,0x80000000,1,0,3,0x80,0);
+    if(file==(HANDLE)(long long)-1) return 0;
+    if(GetFileType(file)!=1) { CloseHandle(file); return 0; }
+    DWORD n=0, extra=0; char byte;
+    bool ok=ReadFile(file,incoming,MaxText,&n,0)!=0;
+    if (ok && n==MaxText) ok=ReadFile(file,&byte,1,&extra,0)&&extra==0;
+    CloseHandle(file);
+    return ok?n:0;
+}
+static void pasteConfig() {
+    // Clipboard is accessed only in response to this explicit menu command.
+    if(!OpenClipboard(owner)) { error(L"Clipboard unavailable. Try again."); return; }
+    HANDLE data=GetClipboardData(13); // CF_UNICODETEXT
+    SIZE_T count=data?GlobalSize(data)/sizeof(wchar_t):0;
+    auto text=data?(const wchar_t*)GlobalLock(data):nullptr;
+    unsigned n=0; bool valid=false;
+    if(text) {
+        SIZE_T i=0;
+        for(;i<count && i<=MaxText && text[i];++i) {
+            if(text[i]>127 || i==MaxText) break;
+            incoming[n++]=(char)text[i];
+        }
+        valid=i<count && text[i]==0;
+        GlobalUnlock(data);
+    }
+    CloseClipboard();
+    while(n && (incoming[n-1]==' '||incoming[n-1]=='\r'||incoming[n-1]=='\n'||incoming[n-1]=='\t')) --n;
+    unsigned first=0; while(first<n && (incoming[first]==' '||incoming[first]=='\r'||incoming[first]=='\n'||incoming[first]=='\t')) ++first;
+    if(!valid || !apply(incoming+first,n-first)) error(L"Invalid config. Copy a config from the website and try again.");
+}
+static void addTray() {
+    tray={}; tray.cbSize=sizeof(tray); tray.hWnd=owner; tray.uID=1;
+    tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP; tray.uCallbackMessage=WM_APP+1;
+    tray.hIcon=icon;
+    const wchar_t* name=L"rreticle";
+    for(int i=0;name[i];++i) tray.szTip[i]=name[i];
+    trayAdded=Shell_NotifyIconW(NIM_ADD,&tray)!=0;
+}
+static void failClosed() { enabled=false; stop(); remember(); }
+static void toggle() {
+    enabled=!enabled;
+    if (!render()) { enabled=false; stop(); error(L"The reticle could not be started."); }
+    remember();
+}
+enum { Enable=1, Load=2, Quit=3, Fill=4, Outline=5, Center=6, Larger=7, Smaller=8, Quick=10, Configure=11 };
+static bool hasKind(int k) {
+    for(int i=0;i<active.w*active.h;++i) if(active.mask[i]==k || (active.mask[i]==4 && (k==1||k==3)) || (active.mask[i]==5 && (k==2||k==3))) return true;
+    return false;
+}
+static bool hotkeys(bool on) {
+    const UINT keys[]={'R','O','F','C',0x6b,0x6d};
+    const int ids[]={Enable,Outline,Fill,Center,Larger,Smaller};
+    for(int id:ids) UnregisterHotKey(owner,id);
+    if(!on) return true;
+    for(int i=0;i<6;++i) if(!RegisterHotKey(owner,ids[i],MOD_ALT|MOD_CONTROL|MOD_NOREPEAT,keys[i])) {
+        for(int id:ids) UnregisterHotKey(owner,id);
+        return false;
+    }
+    return true;
+}
+static void configure() {
+    static wchar_t path[32768];
+    DWORD n=GetModuleFileNameW(0,path,32768);
+    if(!n || n>=32750) return;
+    while(n && path[n-1]!=L'\\') --n;
+    const wchar_t page[]=L"index.html";
+    for(unsigned i=0;i<sizeof(page)/sizeof(wchar_t);++i) path[n+i]=page[i];
+    if((UPTR)ShellExecuteW(owner,L"open",path,0,0,SW_SHOW)<=32)
+        error(L"Open the bundled index.html in your browser to configure a reticle.");
+}
+static void action(int id) {
+    if(id==Enable) { toggle(); return; }
+    if(id==Load) { pasteConfig(); return; }
+    if(id==Configure) { configure(); return; }
+    if(id==Quit) { DestroyWindow(owner); return; }
+    if(id==Quick) {
+        quickKeys=!quickKeys;
+        if(!hotkeys(quickKeys)) { quickKeys=false; error(L"One or more hotkeys are already in use."); }
+        remember(); return;
+    }
+    bool f=showFill,o=showOutline,c=showCenter; int z=resize;
+    if(id==Fill && hasKind(1)) showFill=!showFill;
+    else if(id==Outline && hasKind(2)) showOutline=!showOutline;
+    else if(id==Center && hasKind(3)) showCenter=!showCenter;
+    else if(id==Larger) resize+=2;
+    else if(id==Smaller) resize-=2;
+    else return;
+    if(active.w+resize<1 || active.h+resize<1 || active.w+resize>Limit || active.h+resize>Limit) { resize=z; return; }
+    if(!render()) {
+        showFill=f; showOutline=o; showCenter=c; resize=z;
+        if(!render()) { enabled=false; stop(); }
+        error(L"Could not change the reticle.");
+    }
+    remember();
+}
+static void menu(HWND w) {
+    POINT p; GetCursorPos(&p);
+    HMENU m=CreatePopupMenu();
+    if(!m) return;
+    AppendMenuW(m,MF_STRING|(enabled?MF_CHECKED:0),Enable,quickKeys?L"Enabled\tCtrl+Alt+R":L"Enabled");
+    AppendMenuW(m,MF_STRING|(quickKeys?MF_CHECKED:0),Quick,L"Enable hotkeys");
+    AppendMenuW(m,MF_SEPARATOR,0,0);
+    AppendMenuW(m,MF_STRING,Configure,L"Configure...");
+    AppendMenuW(m,MF_STRING,Load,L"Paste config");
+    AppendMenuW(m,MF_SEPARATOR,0,0);
+    AppendMenuW(m,MF_STRING,Quit,L"Exit");
+    SetForegroundWindow(w);
+    int selected=TrackPopupMenu(m,TPM_RIGHTBUTTON|TPM_RETURNCMD,p.x,p.y,0,w,0);
+    DestroyMenu(m); PostMessageW(w,WM_NULL,0,0);
+    action(selected);
+}
+static LRESULT WINAPI ownerProc(HWND w,UINT m,WPARAM a,LPARAM b) {
+    if(taskbar && m==taskbar) { addTray(); if(!trayAdded) DestroyWindow(w); return 0; }
+    switch(m) {
+    case WM_APP+1:
+        if(b==WM_LBUTTONUP) configure();
+        if(b==WM_RBUTTONUP) menu(w);
+        return 0;
+    case WM_COPYDATA: {
+        auto data=(const COPYDATASTRUCT*)b;
+        return data && data->dwData==1 && data->lpData && apply((const char*)data->lpData,data->cbData);
+    }
+    case WM_TIMER: if(a==1 && !refresh()) failClosed(); return 0;
+    case WM_DISPLAYCHANGE: if(!render()) failClosed(); return 0;
+    case WM_HOTKEY: action((int)a); return 0;
+    case WM_CLOSE: DestroyWindow(w); return 0;
+    case WM_DESTROY:
+        stop(); if(trayAdded) Shell_NotifyIconW(NIM_DELETE,&tray);
+        hotkeys(false); PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(w,m,a,b);
+}
+static bool registerClass(const wchar_t* name,WNDPROC proc) {
+    WNDCLASSEXW c={}; c.cbSize=sizeof(c); c.hInstance=instance;
+    c.lpfnWndProc=proc; c.lpszClassName=name; c.hIcon=c.hIconSm=icon;
+    return RegisterClassExW(&c)!=0;
+}
+extern "C" void WINAPI entry() {
+    instance=GetModuleHandleW(0);
+    SetProcessDpiAwarenessContext((HANDLE)(long long)-4);
+    int argc=0; auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    unsigned n=argc==2?readFile(argv[1]):0;
+    if(argv) LocalFree(argv);
+    if(argc!=1 && (argc!=2 || !n)) { error(L"Could not read settings."); ExitProcess(1); }
+    HANDLE mutex=CreateMutexW(0,FALSE,L"Local\\rreticle.runtime.05");
+    if(!mutex) ExitProcess(1);
+    if(GetLastError()==ERROR_ALREADY_EXISTS) {
+        HWND old=FindWindowW(Class,0);
+        if(n) {
+            COPYDATASTRUCT data={1,n,incoming};
+            UPTR applied=0;
+            if(!old || !SendMessageTimeoutW(old,WM_COPYDATA,0,(LPARAM)&data,3,2000,&applied) || !applied) {
+                error(L"Settings update not confirmed. Check the running instance and retry.");
+                CloseHandle(mutex); ExitProcess(1);
+            }
+        } else if(old) PostMessageW(old,WM_APP+1,0,WM_LBUTTONUP);
+        CloseHandle(mutex); ExitProcess(0);
+    }
+    // Preserve the command-line preset across registry restoration.
+    static char requested[MaxText];
+    if(n) memcpy(requested,incoming,n);
+    restore();
+    icon=(HICON)LoadImageW(instance,MAKEINTRESOURCEW(101),IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_DEFAULTCOLOR);
+    taskbar=RegisterWindowMessageW(L"TaskbarCreated");
+    magnification=MagInitialize()!=0;
+    if(!registerClass(Class,ownerProc)||!registerClass(L"rreticle.layer",layerProc)) ExitProcess(1);
+    owner=CreateWindowExW(WS_EX_TOOLWINDOW,Class,L"rreticle",WS_POPUP,0,0,0,0,0,0,instance,0);
+    if(!owner) ExitProcess(1);
+    addTray();
+    if(!trayAdded) { error(L"Could not create tray icon."); DestroyWindow(owner); }
+    else {
+        if(quickKeys && !hotkeys(true)) { quickKeys=false; remember(); }
+        if(n && apply(requested,n)) { /* already rendered */ }
+        else {
+            if(n) error(L"Settings not applied. Keeping the previous configuration.");
+            if(!render()) { failClosed(); error(L"The reticle could not be started."); }
+        }
+    }
+    MSG msg;
+    while(GetMessageW(&msg,0,0,0)>0) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    if(magnification) MagUninitialize();
+    if(icon) DestroyIcon(icon);
+    CloseHandle(mutex); ExitProcess(0);
+}

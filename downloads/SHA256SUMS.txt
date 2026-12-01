@@ -1,0 +1,2 @@
+e67939737c3dddfc7fe8d957039ec40a92d9e8c0a37ac227fb7ae48769c2f03e  rreticle.exe
+fd2af7b7c55e722b5e1a5e3fdd6751572cb5de974c73a2177594e99e6fb16423  rreticle-source.zip

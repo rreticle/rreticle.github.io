@@ -1,0 +1,21 @@
+rreticle 1
+size 14 14
+offset 0 0
+filter 1000 1000 1000 0 0 0
+outline 60 60 0 194 154 255
+center 114 239 180
+mask
+IIIIIIIIIIIIII
+IIIIIIIIIIIIII
+II..........II
+II..........II
+II..........II
+II..........II
+II..........II
+II..........II
+II..........II
+II..........II
+II..........II
+II..........II
+IIIIIIIIIIIIII
+IIIIIIIIIIIIII
