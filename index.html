@@ -16,7 +16,7 @@
 <main class="shell"><div class="hero"><div><h1>Adaptive crosshair overlay</h1><p>яReticle is an adaptive crosshair overlay designed to maximize visibility and minimize visual interference. It dynamically inverts and filters the colors beneath the reticle, allowing it to remain visible without drawing unnecessary attention away from the target.</p><p>Reticles are constructed from individual screen pixels instead of vector graphics, with no antialiasing or interpolation. Choose a shape and configure it to your preference.</p></div><div class="actions"><a class="firsttime" href="#help">Get яReticle <span aria-hidden="true">↓</span></a></div></div>
 <nav class="tabs" role="tablist" aria-label="Sections"><button class="tab" id="tabEditor" role="tab" aria-controls="editorView" aria-selected="true" data-tab="editor">Configure</button><button class="tab" id="tabSource" role="tab" aria-controls="sourceView" aria-selected="false" data-tab="source">Source code</button><button class="tab" id="tabHelp" role="tab" aria-controls="helpView" aria-selected="false" data-tab="help">About &amp; help</button></nav>
 <section id="editorView" role="tabpanel" aria-labelledby="tabEditor"><div class="workbench"><div>
-<div class="panel"><div class="panelhead"><span>Reticle</span><span id="dimensions" class="meta"></span></div><div class="preview"><canvas id="preview" width="600" height="328" aria-label="Reticle over sample background"></canvas></div><div class="previewtools"><div class="tools"><label for="zoom" class="small">Zoom</label><select id="zoom"><option value="1" selected>1×</option><option value="4">4×</option><option value="6">6×</option><option value="8">8×</option><option value="12">12×</option></select></div><div class="tools"><button id="background">Use image…</button><button id="clearImage" hidden>Remove</button><input type="file" id="image" accept="image/*" hidden></div></div></div>
+<div class="panel"><div class="panelhead"><span>Reticle</span><span id="dimensions" class="meta"></span></div><div class="preview"><canvas id="preview" width="600" height="328" aria-label="Reticle over calibration test pattern"></canvas></div><div class="previewtools"><div class="tools"><label for="zoom" class="small">Zoom</label><select id="zoom"><option value="1" selected>1×</option><option value="4">4×</option><option value="6">6×</option><option value="8">8×</option><option value="12">12×</option></select></div><div class="tools"><label for="testPattern" class="small">Background</label><select id="testPattern" aria-label="Preview background"><option value="color">Color chart</option><option value="contrast">Contrast</option><option value="detail">Edge detail</option></select><button id="background">Use image…</button><button id="clearImage" hidden>Remove</button><input type="file" id="image" accept="image/*" hidden></div></div></div>
 </div>
 <div class="panel right"><div class="panelhead">Configuration</div><div id="importNotice" class="importnotice" hidden>Config loaded. Original design preserved.<br><button id="newDesign">New design</button></div><div class="settings" id="settingsFields"><div class="row"><label for="shape">Shape</label><select id="shape"><optgroup label="Standard"><option>Right angle</option><option>Cross</option><option>Gapped cross</option><option>X</option><option>Gapped X</option><option>Square</option></optgroup><optgroup label="ASCII"><option>ASCII [+]</option><option>ASCII &gt;&lt;</option><option>ASCII #</option><option>ASCII [.]</option><option>ASCII -:-</option><option>ASCII =.=</option></optgroup></select></div><div id="geometry"><div class="row"><label for="length">Length (px)</label><input id="length" type="number" min="2" max="30" value="7"></div><div class="row"><label for="thickness">Thickness (px)</label><input id="thickness" type="number" min="1" max="8" value="2"></div><div class="row" id="gapRow" hidden><label for="gap">Gap (px)</label><input id="gap" type="number" min="1" max="15" value="3"></div><div class="row" id="rotateRow"><span>Orientation</span><button id="rotate">↻ Rotate 90°</button></div><label id="filledRow" hidden><input type="checkbox" id="filled"> Filled</label></div>
 <div class="section"><div class="row"><label for="filter">Filter</label><select id="filter"><option>Inverted</option><option>Neutral</option><option>Cool</option><option>Warm</option><option>Monochrome</option><option>Custom</option></select></div></div>
@@ -70,12 +70,48 @@ function decodeConfig(text){
 }
 function transform(p,color,outline){const [k,s,a,...bias]=p.filter.map(v=>v/1000),lum=color[0]*.2126+color[1]*.7152+color[2]*.0722,mod=outline?p.outline[1]/100:0;return color.map((v,i)=>Math.round(Math.min(255,Math.max(0,((1-a)*v+a*(127.5+k*(127.5-(s*v+(1-s)*lum))+255*bias[i]))*(1-mod)+255*mod))));}
 function backdrop(ctx,W,H){
- const gr=ctx.createLinearGradient(0,0,W,0);
- gr.addColorStop(0,'#ff0000');gr.addColorStop(.5,'#00ff00');gr.addColorStop(1,'#0000ff');
- ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
- const shade=ctx.createLinearGradient(0,0,0,H);
- shade.addColorStop(0,'rgba(255,255,255,0.85)');shade.addColorStop(.5,'rgba(255,255,255,0)');shade.addColorStop(1,'rgba(0,0,0,0.9)');
- ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
+ const mode=val('testPattern'),cx=Math.floor(W/2),cy=Math.floor(H/2);
+ const icon=['#ff8585','#ffe685','#85ff93','#85ffff','#8591ff','#a885ff','#ff85d5'];
+ const neutral=['#08090b','#34363d','#777981','#b9bbc2','#f5f5f7'];
+ const fill=(c,x,y,w,h)=>{ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
+ const mod=(a,n)=>((a%n)+n)%n;
+ const bars=(colors,y,h)=>{for(let i=0;i<colors.length;i++){let x=Math.floor(i*W/colors.length),r=Math.floor((i+1)*W/colors.length);fill(colors[i],x,y,r-x,h)}};
+ const grid=(colors,x0,y0,x1,y1,cell)=>{
+  ctx.save();ctx.beginPath();ctx.rect(x0,y0,x1-x0,y1-y0);ctx.clip();
+  for(let y=cy+Math.floor((y0-cy)/cell)*cell;y<y1;y+=cell)
+   for(let x=cx+Math.floor((x0-cx)/cell)*cell;x<x1;x+=cell){
+    const i=Math.floor((x-cx)/cell),j=Math.floor((y-cy)/cell);
+    fill(colors[mod(i+(colors.length===2?1:2)*j,colors.length)],x,y,cell,cell);
+   }
+  ctx.restore();
+ };
+ const band=Math.max(10,Math.round(H*.17)),half=Math.max(24,Math.round(Math.min(W,H)*.23));
+ if(mode==='contrast'){
+  bars(neutral,0,H);
+  grid(['#101216','#eeeeef'],0,cy-band,W,cy+band,12);
+  grid(['#111318','#f5f5f7','#777981','#34363d'],cx-half,cy-band,cx+half,cy+band,3);
+  return;
+ }
+ if(mode==='detail'){
+  const palette=['#1e2026','#8591ff','#ff85d5','#85ffff','#ffe685','#85ff93','#f5f5f7'];
+  fill(palette[0],0,0,W,H);
+  const size=Math.max(12,Math.round(Math.min(W,H)/7));
+  for(let y=cy-Math.ceil(cy/size)*size;y<H;y+=size)
+   for(let x=cx-Math.ceil(cx/size)*size;x<W;x+=size){
+    const i=Math.floor((x-cx)/size),j=Math.floor((y-cy)/size);
+    fill(palette[mod(i+2*j,palette.length)],x,y,size,size);
+    ctx.fillStyle=palette[mod(3*i+j+3,palette.length)];ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+size,y);ctx.lineTo(x,y+size);ctx.closePath();ctx.fill();
+   }
+  grid(palette,cx-half,cy-band,cx+half,cy+band,6);
+  grid(palette,cx-18,cy-12,cx+18,cy+12,3);
+  return;
+ }
+ const dark=['#884747','#887a47','#47884e','#478888','#474e88','#674788','#884772'];
+ bars(icon,0,cy-band);
+ bars(dark,cy+band,H-cy-band);
+ grid(icon,0,cy-band,W,cy+band,Math.max(10,Math.round(H/16)));
+ grid(icon,cx-half,cy-band,cx+half,cy+band,6);
+ grid(['#ff8585','#85ffff','#1e2026','#ffe685','#8591ff','#85ff93','#ff85d5'],cx-21,cy-15,cx+21,cy+15,3);
 }
 function draw(){let p=current=make(),cv=$('preview'),rect=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;if(rect.width>0){cv.width=Math.max(1,Math.round(rect.width*dpr));cv.height=Math.max(1,Math.round(rect.height*dpr))}let ctx=cv.getContext('2d',{willReadFrequently:true}),W=cv.width,H=cv.height;ctx.imageSmoothingEnabled=false;
  if(picture){let s=Math.max(W/picture.width,H/picture.height);ctx.drawImage(picture,(W-picture.width*s)/2,(H-picture.height*s)/2,picture.width*s,picture.height*s)}else backdrop(ctx,W,H);
@@ -85,7 +121,7 @@ function draw(){let p=current=make(),cv=$('preview'),rect=cv.getBoundingClientRe
 function ui(){let sh=val('shape');$('gap').max=Math.min(15,num('length')-1);if(Number(val('gap'))>Number($('gap').max))$('gap').value=$('gap').max;$('geometry').hidden=!canFit();$('gapRow').hidden=!sh.startsWith('Gapped');$('rotateRow').hidden=sh!=='Right angle';$('filledRow').hidden=sh!=='Square';$('outlineFields').hidden=!checked('outline');$('modRow').hidden=val('omode')!=='Adaptive';$('ocRow').hidden=val('omode')!=='Custom';$('centerFields').hidden=!checked('center');$('fitRow').hidden=!canFit();$('cs').disabled=canFit()&&checked('fit');$('filterFields').hidden=val('filter')!=='Custom';$('settingsFields').hidden=!!imported;$('importNotice').hidden=!imported;$('ocHex').textContent=val('oc');$('ccHex').textContent=val('cc');draw();}
 function notify(t){$('notice').textContent=t;$('sourceNotice').textContent=t}function download(text,name){let url=URL.createObjectURL(new Blob([text],{type:'text/plain'})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 async function copy(text){try{await navigator.clipboard.writeText(text);notify('Copied.')}catch{let a=document.createElement('textarea');a.value=text;document.body.append(a);a.select();let ok=document.execCommand('copy');a.remove();notify(ok?'Copied.':'Clipboard unavailable; select and copy manually.')}}
-for(let e of document.querySelectorAll('.right input,.right select'))e.addEventListener('input',()=>{if(e.id==='filter'&&val('filter')==='Custom')$('advanced').open=true;ui()});$('zoom').onchange=draw;$('rotate').onclick=()=>{rotation=(rotation+1)%4;draw()};
+for(let e of document.querySelectorAll('.right input,.right select'))e.addEventListener('input',()=>{if(e.id==='filter'&&val('filter')==='Custom')$('advanced').open=true;ui()});$('zoom').onchange=draw;$('testPattern').onchange=()=>{picture=null;$('image').value='';$('clearImage').hidden=true;draw()};$('rotate').onclick=()=>{rotation=(rotation+1)%4;draw()};
 $('background').onclick=()=>$('image').click();$('image').onchange=()=>{let file=$('image').files[0];if(file){let url=URL.createObjectURL(file),im=new Image;im.onload=()=>{picture=im;$('clearImage').hidden=false;URL.revokeObjectURL(url);draw()};im.onerror=()=>{URL.revokeObjectURL(url);notify('Could not open image.')};im.src=url}};$('clearImage').onclick=()=>{picture=null;$('image').value='';$('clearImage').hidden=true;draw()};
 $('presetText').onfocus=()=> $('presetText').select();
 $('copyPreset').onclick=()=>{let code=encodeConfig(current);$('presetText').focus();$('presetText').select();copy(code)};
