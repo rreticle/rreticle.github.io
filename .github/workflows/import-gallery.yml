@@ -1,0 +1,68 @@
+name: Import gallery screenshots
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/import-gallery.yml'
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download and validate screenshots
+        run: |
+          python3 - <<'PY'
+          import pathlib, urllib.request, re
+          root = pathlib.Path('assets/gallery')
+          root.mkdir(parents=True, exist_ok=True)
+          sources = [
+              ('corrode', ['https://cmsassets.rgpub.io/sanity/images/dsfx7636/news_live/a447a37c0b12f6f4341c52fcbc582cc468c6bf94-915x515.jpg?accountingTag=VAL']),
+              ('dust2', ['https://cdn.fastly.steamstatic.com/apps/csgo/images/csgo_react/cs2/maps/dust2_double_doors_s2.jpg', 'https://cdn.akamai.steamstatic.com/apps/csgo/images/csgo_react/cs2/maps/dust2_double_doors_s2.jpg']),
+              ('midtown', ['https://images.blz-contentstack.com/v3/assets/blt2477dcaf4ebd440c/blt32ee2e586ba508c5/62298aff9485354f9b460bd0/midtown_screenshot_01.png', 'https://images.blz-contentstack.com/v3/assets/blt2477dcaf4ebd440c/blt32ee2e586ba508c5/62298aff9485354f9b460bd0/midtown_screenshot_01.png?auto=webp'])
+          ]
+          paths = []
+          for name, urls in sources:
+              for url in urls:
+                  try:
+                      req = urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0', 'Accept':'image/*'})
+                      with urllib.request.urlopen(req, timeout=25) as response:
+                          data = response.read(20*1024*1024+1)
+                      if len(data)>20*1024*1024 or len(data)<1024:
+                          raise ValueError('Unexpected image size')
+                      if data.startswith(bytes.fromhex('ffd8ff')): ext='jpg'
+                      elif data.startswith(bytes.fromhex('89504e470d0a1a0a')): ext='png'
+                      elif data[:4]==b'RIFF' and data[8:12]==b'WEBP': ext='webp'
+                      else: raise ValueError('Not a supported image')
+                      path = root / (name+'.'+ext)
+                      path.write_bytes(data)
+                      paths.append(path.as_posix())
+                      print(path, len(data))
+                      break
+                  except Exception as exc:
+                      print(name, str(exc))
+              else:
+                  raise SystemExit('Unable to import '+name+'; existing website unchanged')
+          index = pathlib.Path('index.html')
+          html = index.read_text()
+          start = html.index('const backgrounds=')
+          end = html.index('let backgroundIndex', start)
+          gallery = html[start:end]
+          for name, path in zip(['VALORANT','Counter-Strike 2','Overwatch'], paths):
+              pattern = r"(title:'"+re.escape(name)+r"[^']*'[^\n]*?urls:)\[[^\n]*?\]"
+              gallery, count = re.subn(pattern, lambda m: m.group(1)+"['"+path+"']", gallery, count=1)
+              if count!=1: raise SystemExit('Gallery entry not found: '+name)
+          index.write_text(html[:start]+gallery+html[end:])
+          PY
+      - name: Commit local assets and update gallery
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/gallery index.html
+          git diff --cached --quiet && exit 0
+          git commit -m "Serve gallery screenshots locally"
+          git push origin HEAD:main
