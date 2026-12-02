@@ -63,8 +63,8 @@ button,select,input[type=number],input[type=text]{min-height:30px;border:1px sol
 /* Color system, from the rrthrr palette and the app icon.
    Violet is for actions (download, copy config, step numbers, links, focus). Hops marks state: whatever is
    selected or switched on, and every slider. Layer hues only label layers: fill seafoam, outline rose,
-   center dot yellow. Red, green, and blue only mean color channels. Everything else is neutral ground. */
-:root{--bg:#eeefe7;--sub:#fbfbf7;--panel:#f5f5ef;--field:#eff0e8;--soft:#e5e7dc;--line:#d5d8cb;--track:#d5d8cb;--fg:#1b2422;--muted:#5e6b66;--line-strong:#b4b9a8;
+   center dot yellow. Red, green, and blue only mean color channels. Backgrounds and text keep the original neutrals. */
+:root{--line-strong:#b9bcc8;
  --primary:#7d55c0;--primary-hover:#6e47b0;--primary-ink:#6b45ae;--on-primary-c:#fff;
  --state:#6e7a1f;--state-ink:#5d7329;--state-soft:#eef1da;
  --layer-fill:#3f9a74;--layer-outline:#c24f7e;--layer-center:#a8821a;
@@ -72,9 +72,9 @@ button,select,input[type=number],input[type=text]{min-height:30px;border:1px sol
  --green:var(--state);--greenhover:var(--state-ink);--blue:var(--primary-ink);--focus:var(--primary);--on-primary:var(--on-primary-c);--brand-violet:var(--primary);
  --turquoise:var(--state);--orange-accent:var(--state);--selection:var(--state);--selection-strong:var(--state);
  --active:var(--state-soft);--on-active:var(--state-ink);--aqua-surface:var(--state-soft);--aqua-ink:var(--state-ink)}
-@media(prefers-color-scheme:dark){:root{--bg:#0b191a;--sub:#0f2322;--panel:#112924;--field:#1a2828;--soft:#2c3f3d;--line:#2c3f3d;--track:#2c3f3d;--fg:#e3ece8;--muted:#8fa99d;--line-strong:#425b55;
- --primary:#a67dd5;--primary-hover:#b591df;--primary-ink:#bfa0e6;--on-primary-c:#0b191a;
- --state:#929c2c;--state-ink:#bac66a;--state-soft:#1e2a16;
+@media(prefers-color-scheme:dark){:root{--line-strong:#4a4e5c;
+ --primary:#a67dd5;--primary-hover:#b591df;--primary-ink:#bfa0e6;--on-primary-c:#1e2026;
+ --state:#929c2c;--state-ink:#bac66a;--state-soft:#313427;
  --layer-fill:#95ccb5;--layer-outline:#e07aa0;--layer-center:#e9c85e}}
 [data-layer=fill]{--layer:var(--layer-fill)}
 [data-layer=outline]{--layer:var(--layer-outline)}
