@@ -1,4 +1,4 @@
-name: Build native tray update
+name: Build rreticle from source
 on:
   workflow_dispatch:
   push:
@@ -19,11 +19,11 @@ jobs:
         run: |
           command -v clang++ && command -v lld-link || (sudo apt-get update && sudo apt-get install -y clang lld)
           python3 scripts/rebuild-tray.py
-      - name: Commit matching source and Windows release
+      - name: Commit the built site, executable and downloads
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add index.html rreticle.exe
+          git add index.html rreticle.exe downloads
           git diff --cached --quiet && exit 0
-          git commit -m "Build v0.5.5 with tray copy config and system theme"
+          git commit -m "Build site and Windows app from source"
           git push origin HEAD:main
