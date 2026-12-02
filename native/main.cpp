@@ -34,6 +34,9 @@ static NOTIFYICONDATAW tray;
 static void error(const wchar_t* message) {
     MessageBoxW(owner,message,L"rreticle",MB_OK|MB_ICONERROR);
 }
+// Config slot the website fills in when someone downloads the app; empty in the published build.
+static volatile char Embedded[25+MaxText]="RRETICLE-EMBEDDED-CONFIG:";
+static DWORD embeddedSeed;
 static void remember() {
     HKEY key;
     if (!RegCreateKeyExW(HKEY_CURRENT_USER,Key,0,0,0,KEY_WRITE,0,&key,0)) {
@@ -43,6 +46,7 @@ static void remember() {
         RegSetValueExW(key,L"Resize",0,4,(BYTE*)&resize,4);
         DWORD on=enabled;
         RegSetValueExW(key,L"Enabled",0,4,(BYTE*)&on,sizeof(on));
+        if (embeddedSeed) RegSetValueExW(key,L"Seed",0,4,(BYTE*)&embeddedSeed,4);
         RegCloseKey(key);
     }
 }
@@ -50,10 +54,23 @@ static void restore() {
     memcpy(saved,Default,sizeof(Default)-1);
     savedSize=sizeof(Default)-1;
     parsePreset(saved,savedSize,active);
-    HKEY key;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER,Key,0,KEY_READ,&key)) return;
-    DWORD type=0,n=MaxText,on=1;
+    // A crosshair built into this download applies once; after that, pasted configs win.
+    unsigned length=0; DWORD seed=2166136261u;
+    while (length<MaxText && Embedded[25+length]) { incoming[length]=Embedded[25+length]; seed=(seed^(BYTE)incoming[length])*16777619u; ++length; }
     candidate={};
+    bool fresh=length && parsePreset(incoming,length,candidate);
+    if (fresh) { active=candidate; memcpy(saved,incoming,length); savedSize=length; embeddedSeed=seed?seed:1; }
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,Key,0,KEY_READ,&key)) { if (fresh) remember(); return; }
+    DWORD type=0,n=4,known=0,on=1,options=7;
+    if (fresh && !RegQueryValueExW(key,L"Seed",0,&type,(BYTE*)&known,&n) && type==4 && n==4 && known==embeddedSeed) fresh=false;
+    n=4;
+    if (!RegQueryValueExW(key,L"Options",0,&type,(BYTE*)&options,&n) && type==4 && n==4) {
+        quickKeys=options&8;
+        if (!fresh) { showFill=options&1; showOutline=options&2; showCenter=options&4; }
+    }
+    if (fresh) { RegCloseKey(key); remember(); return; }
+    n=MaxText; candidate={};
     if (!RegQueryValueExW(key,L"Preset",0,&type,(BYTE*)incoming,&n) &&
         type==REG_BINARY && parsePreset(incoming,n,candidate)) {
         active=candidate; memcpy(saved,incoming,n); savedSize=n;
@@ -61,10 +78,6 @@ static void restore() {
     n=sizeof(on);
     if (!RegQueryValueExW(key,L"Enabled",0,&type,(BYTE*)&on,&n) && type==4 && n==4)
         enabled=on!=0;
-    DWORD options=7; n=4;
-    if (!RegQueryValueExW(key,L"Options",0,&type,(BYTE*)&options,&n) && type==4 && n==4) {
-        showFill=options&1; showOutline=options&2; showCenter=options&4; quickKeys=options&8;
-    }
     int z=0; n=4;
     if (!RegQueryValueExW(key,L"Resize",0,&type,(BYTE*)&z,&n) && type==4 && n==4 &&
         z>=-94 && z<=94 && active.w+z>=1 && active.h+z>=1 && active.w+z<=Limit && active.h+z<=Limit) resize=z;
