@@ -12,11 +12,8 @@ extern "C" int _fltused=0;
 
 static const wchar_t* Class=L"rreticle.runtime.05";
 static const wchar_t* Key=L"Software\\rreticle";
-static const char Default[]=
-    "rreticle 1\nsize 12 12\noffset 0 0\nfilter 1000 1000 1000 0 0 0\n"
-    "outline 100 60 0 194 154 255\ncenter 114 239 180\nmask\n"
-    "............\n............\n............\n............\n............\n"
-    "IIIIIII.....\nIIIIIII.....\n.....II.....\n.....II.....\n.....II.....\n.....II.....\n.....II.....\n";
+// Default reticle: a 12 px cross with an inverted fill and a 1 px violet outline, matching the app icon.
+static const char Default[]="rr1:ANANH0H0OEPoPoH0H0H0BaA8ABClCYD_ByDvC0EXJULUJULUJULUJULUEZLaTLVTLaLZEULUJULUJULUJULUJXE";
 static HINSTANCE instance;
 static HWND owner;
 static HICON icon;
