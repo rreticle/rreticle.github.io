@@ -326,7 +326,38 @@ static void toggle() {
     if (!render()) { enabled=false; stop(); error(L"The reticle could not be started."); }
     remember();
 }
-enum { Enable=1, Load=2, Quit=3, Fill=4, Outline=5, Center=6, Larger=7, Smaller=8, Quick=10, Configure=11, CopyConfig=12 };
+enum { Enable=1, Load=2, Quit=3, Fill=4, Outline=5, Center=6, Larger=7, Smaller=8, Quick=10, Configure=11, CopyConfig=12,
+       ProfileSave=20, ProfileReplace=21, ProfileLoad=31 }; // ProfileReplace and ProfileLoad take slots 0-2
+// Three saved configs, kept as Profile1-Profile3 beside Preset in the same registry key.
+static char profiles[3][MaxText];
+static unsigned profileSize[3];
+static Preset probe;
+static void readProfiles() {
+    for (int i=0;i<3;++i) profileSize[i]=0;
+    HKEY key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,Key,0,KEY_READ,&key)) return;
+    wchar_t name[]=L"Profile1";
+    for (int i=0;i<3;++i) {
+        name[7]=(wchar_t)(L'1'+i); DWORD type=0,n=MaxText; probe={};
+        if (!RegQueryValueExW(key,name,0,&type,(BYTE*)profiles[i],&n) && type==REG_BINARY && parsePreset(profiles[i],n,probe)) profileSize[i]=n;
+    }
+    RegCloseKey(key);
+}
+static void writeProfile(int i) {
+    HKEY key; wchar_t name[]=L"Profile1"; name[7]=(wchar_t)(L'1'+i);
+    if (RegCreateKeyExW(HKEY_CURRENT_USER,Key,0,0,0,KEY_WRITE,0,&key,0)) { error(L"Could not save the profile."); return; }
+    if (RegSetValueExW(key,name,0,REG_BINARY,(BYTE*)saved,savedSize)) error(L"Could not save the profile.");
+    RegCloseKey(key);
+}
+// The loaded profile is the one whose text matches the current config.
+static int loadedProfile() {
+    for (int i=0;i<3;++i) {
+        if (profileSize[i]!=savedSize) continue;
+        unsigned k=0; while (k<savedSize && profiles[i][k]==saved[k]) ++k;
+        if (k==savedSize) return i;
+    }
+    return -1;
+}
 static bool hasKind(int k) {
     for(int i=0;i<active.w*active.h;++i) if(active.mask[i]==k || (active.mask[i]==4 && (k==1||k==3)) || (active.mask[i]==5 && (k==2||k==3))) return true;
     return false;
@@ -374,6 +405,13 @@ static void action(int id) {
     if(id==Enable) { toggle(); return; }
     if(id==Load) { pasteConfig(); return; }
     if(id==CopyConfig) { copyConfig(); return; }
+    if(id==ProfileSave) { for(int i=0;i<3;++i) if(!profileSize[i]) { writeProfile(i); return; } return; }
+    if(id>=ProfileReplace && id<ProfileReplace+3) { writeProfile(id-ProfileReplace); return; }
+    if(id>=ProfileLoad && id<ProfileLoad+3) {
+        int i=id-ProfileLoad;
+        if(profileSize[i] && !apply(profiles[i],profileSize[i])) error(L"Could not load the profile.");
+        return;
+    }
     if(id==Configure) { configure(); return; }
     if(id==Quit) { DestroyWindow(owner); return; }
     if(id==Quick) {
@@ -443,12 +481,35 @@ static void menu(HWND w) {
     item.hbmpItem=accent;
     if(accent)SetMenuItemInfoW(m,Load,0,&item);
     SetMenuDefaultItem(m,Load,0);
-    AppendMenuW(m,MF_SEPARATOR,0,0);
     const wchar_t* reticleAction = enabled ? L"Hide reticle" : L"Show reticle";
     if (quickKeys)
         reticleAction = enabled ? L"Hide reticle\tCtrl+Alt+R" : L"Show reticle\tCtrl+Alt+R";
     AppendMenuW(m, MF_STRING, Enable, reticleAction);
     AppendMenuW(m, MF_STRING, Quick, quickKeys ? L"Disable hotkeys" : L"Enable hotkeys");
+    AppendMenuW(m,MF_SEPARATOR,0,0);
+    // Saving is offered only while the current config is not already a profile.
+    readProfiles();
+    if(loadedProfile()<0) {
+        int empty=-1;
+        for(int i=0;i<3 && empty<0;++i) if(!profileSize[i]) empty=i;
+        if(empty>=0) {
+            wchar_t text[]=L"Save config to profile (1/3)"; text[24]=(wchar_t)(L'1'+empty);
+            AppendMenuW(m,MF_STRING,ProfileSave,text);
+        } else if(HMENU replace=CreatePopupMenu()) {
+            wchar_t text[]=L"Replace profile 1";
+            for(int i=0;i<3;++i) { text[16]=(wchar_t)(L'1'+i); AppendMenuW(replace,MF_STRING,ProfileReplace+i,text); }
+            AppendMenuW(m,MF_POPUP,(UPTR)replace,L"Save config to profile");
+        }
+    }
+    if(HMENU load=CreatePopupMenu()) {
+        wchar_t text[]=L"Profile 1";
+        for(int i=0;i<3;++i) {
+            text[8]=(wchar_t)(L'1'+i);
+            if(profileSize[i]) AppendMenuW(load,MF_STRING,ProfileLoad+i,text);
+            else AppendMenuW(load,MF_STRING|MF_GRAYED,0,L"(empty)");
+        }
+        AppendMenuW(m,MF_POPUP,(UPTR)load,L"Load profile");
+    }
     AppendMenuW(m,MF_SEPARATOR,0,0);
     AppendMenuW(m,MF_STRING,Configure,L"Configure rreticle");
     AppendMenuW(m,MF_STRING,CopyConfig,L"Copy current config");
