@@ -243,8 +243,3 @@ inline unsigned configureUrl(const Preset& preset, int resize, unsigned layers, 
     url[pos] = 0;
     return pos;
 }
-    append("&h="); number(height);
-    append("&layers="); number(layers);
-    url[pos] = 0;
-    return pos;
-}
