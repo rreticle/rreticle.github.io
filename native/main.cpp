@@ -368,6 +368,36 @@ static void action(int id) {
     }
     remember();
 }
+// Inside test for a rounded rectangle; all values are in 1/64 of a 16-unit icon grid.
+static bool inRound(int x,int y,int l,int t,int r,int b,int radius) {
+    if(x<l||x>r||y<t||y>b) return false;
+    int dx=x<l+radius?l+radius-x:x>r-radius?x-(r-radius):0;
+    int dy=y<t+radius?t+radius-y:y>b-radius?y-(b-radius):0;
+    return dx*dx+dy*dy<=radius*radius;
+}
+// Clipboard glyph in the configurator's violet, drawn with 4x4 supersampling into a premultiplied 32-bit DIB.
+static HANDLE pasteIcon(HWND w,DWORD rgb) {
+    UINT dpi=GetDpiForWindow(w); if(!dpi) dpi=96;
+    int size=(16*dpi+48)/96;
+    BITMAPINFO info={}; info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER); info.bmiHeader.biWidth=size; info.bmiHeader.biHeight=-size; info.bmiHeader.biPlanes=1; info.bmiHeader.biBitCount=32;
+    DWORD* bits=0;
+    HANDLE bitmap=CreateDIBSection(0,&info,0,(void**)&bits,0,0);
+    if(!bitmap||!bits) return bitmap;
+    DWORD red=rgb>>16&255,green=rgb>>8&255,blue=rgb&255;
+    for(int py=0;py<size;py++) for(int px=0;px<size;px++) {
+        int hits=0;
+        for(int sy=0;sy<4;sy++) for(int sx=0;sx<4;sx++) {
+            int x=((px*4+sx)*2+1)*16*64/(8*size), y=((py*4+sy)*2+1)*16*64/(8*size);
+            bool board=inRound(x,y,160,128,864,992,128)&&!inRound(x,y,256,224,768,896,64);
+            bool clip=inRound(x,y,320,32,704,288,64);
+            bool lines=(x>=352&&x<=672&&((y>=448&&y<=528)||(y>=640&&y<=720)));
+            if(board||clip||lines) hits++;
+        }
+        DWORD a=hits*255/16;
+        bits[py*size+px]=a<<24|(red*a/255)<<16|(green*a/255)<<8|(blue*a/255);
+    }
+    return bitmap;
+}
 static void menu(HWND w) {
     syncMenuTheme(w);
     POINT p; GetCursorPos(&p);
@@ -380,10 +410,11 @@ static void menu(HWND w) {
         RegQueryValueExW(theme,L"AppsUseLightTheme",0,&type,(BYTE*)&light,&size);
         RegCloseKey(theme);
     }
-    DWORD pixels[8*8];
-    for(auto& pixel:pixels)pixel=light?0xff5147b0:0xffa598ff;
-    HANDLE accent=CreateBitmap(8,8,1,32,pixels);
-    if(accent)SetMenuItemBitmaps(m,Load,0,accent,accent);
+    HANDLE accent=pasteIcon(w,light?0x6a5be0:0xa598ff);
+    MENUITEMINFOW item={}; item.cbSize=sizeof(item); item.fMask=MIIM_BITMAP;
+    item.hbmpItem=accent;
+    if(accent)SetMenuItemInfoW(m,Load,0,&item);
+    SetMenuDefaultItem(m,Load,0);
     AppendMenuW(m,MF_SEPARATOR,0,0);
     const wchar_t* reticleAction = enabled ? L"Hide reticle" : L"Show reticle";
     if (quickKeys)
