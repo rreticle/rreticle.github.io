@@ -30,7 +30,8 @@ static char saved[MaxText], incoming[MaxText];
 static unsigned savedSize;
 static RECT source;
 struct Layer { HWND host, mag; COLORREF color; };
-static Layer layers[3];
+// Fill, outline, center dot, center stacked on fill, center stacked on outline.
+static Layer layers[5];
 static NOTIFYICONDATAW tray;
 
 static void error(const wchar_t* message) {
@@ -120,17 +121,22 @@ static bool render() {
     if (!enabled) return true;
     width=active.w+resize; height=active.h+resize;
     if (width<1 || height<1 || width>Limit || height>Limit) return false;
-    bool kinds[4]={};
+    // Visible kinds: 1 fill, 2 outline, 3 center, 4 center on fill, 5 center on outline.
+    bool kinds[6]={};
+    const bool stack=active.centerMode==1&&active.centerStack;
     for (int y=0;y<height;++y) for(int x=0;x<width;++x) {
         unsigned char v=active.mask[((2*y+1)*active.h/(2*height))*active.w+(2*x+1)*active.w/(2*width)];
-        if(v>=4) v=showCenter?3:v==4?1:2;
+        if(v>=4) {
+            bool under=v==4?showFill:showOutline;
+            v=showCenter?(stack&&under?v:3):v==4?1:2;
+        }
         if ((v==1&&!showFill)||(v==2&&!showOutline)||(v==3&&!showCenter)) v=0;
         visible[y*width+x]=v; kinds[v]=true;
     }
     int x=GetSystemMetrics(SM_CXSCREEN)/2+active.x-width/2;
     int y=GetSystemMetrics(SM_CYSCREEN)/2+active.y-height/2;
     source={x,y,x+width,y+height};
-    for (int i=0;i<3;++i) {
+    for (int i=0;i<5;++i) {
         if (!kinds[i+1]) continue;
         auto& l=layers[i];
         const int* rgb=i==0?active.fill+3:i==1?active.outline:active.center;
@@ -139,29 +145,34 @@ static bool render() {
             WS_EX_LAYERED|WS_EX_NOACTIVATE,L"rreticle.layer",L"",WS_POPUP|WS_CLIPCHILDREN,
             x,y,width,height,0,0,instance,0);
         if (!l.host) goto fail;
-        if (!SetLayeredWindowAttributes(l.host,0,(BYTE)(((i==0?100-active.fill[0]:i==1?active.opacity:100)*255+50)/100),LWA_ALPHA)) goto fail;
+        if (!SetLayeredWindowAttributes(l.host,0,(BYTE)(((i==0?100-active.fill[0]:i==1?active.opacity:100-active.centerTransparency)*255+50)/100),LWA_ALPHA)) goto fail;
         HRGN shape=region(i+1);
         if (!shape) goto fail;
         if (!SetWindowRgn(l.host,shape,FALSE)) { DeleteObject(shape); goto fail; }
-        if ((i==0 && !active.fill[2]) || (i==1 && !active.customOutline)) {
+        if ((i==0 && !active.fill[2]) || (i==1 && !active.customOutline) || (i>=2 && active.centerMode==1)) {
             if (!magnification) goto fail;
             l.mag=CreateWindowExW(0,L"Magnifier",L"",WS_CHILD|WS_VISIBLE,
                 0,0,width,height,l.host,0,instance,0);
             MAGTRANSFORM t={}; t.v[0][0]=t.v[1][1]=t.v[2][2]=1;
             MAGCOLOREFFECT effect;
-            matrix(active,effect.v,i==1);
+            if (i<3) matrix(active,effect.v,i);
+            else stackedMatrix(active,effect.v,i-3);
             if (!l.mag || !MagSetWindowTransform(l.mag,&t) || !MagSetColorEffect(l.mag,&effect)) goto fail;
         }
     }
     {
-        HWND exclude[3]; int n=0;
+        HWND exclude[5]; int n=0;
         for (auto& l:layers) if (l.host) exclude[n++]=l.host;
         for (auto& l:layers) if (l.mag && !MagSetWindowFilterList(l.mag,MW_FILTERMODE_EXCLUDE,n,exclude)) goto fail;
     }
     if (!refresh()) goto fail;
     for (auto& l:layers) if (l.host && !SetWindowPos(l.host,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW)) goto fail;
     // Static color-only masks need no refresh timer.
-    if ((layers[0].mag || layers[1].mag) && !SetTimer(owner,1,10,0)) goto fail;
+    {
+        bool live=false;
+        for (auto& l:layers) live|=l.mag!=0;
+        if (live && !SetTimer(owner,1,10,0)) goto fail;
+    }
     return true;
 fail:
     stop(); return false;
@@ -303,10 +314,25 @@ static bool hotkeys(bool on) {
     }
     return true;
 }
+// Ask once before the first browser launch, then remember the answer.
+static bool browserAllowed() {
+    HKEY key; DWORD allowed=0,size=sizeof(allowed),type=0;
+    if (!RegOpenKeyExW(HKEY_CURRENT_USER,Key,0,KEY_READ,&key)) {
+        if (RegQueryValueExW(key,L"BrowserAllowed",0,&type,(BYTE*)&allowed,&size) || type!=4) allowed=0;
+        RegCloseKey(key);
+    }
+    if (allowed) return true;
+    if (MessageBoxW(owner, L"Allow rreticle to open rreticle.github.io in your browser with your current reticle settings?\n\nYou'll only be asked once.",
+                    L"Configure rreticle", MB_YESNO | MB_ICONINFORMATION | MB_DEFBUTTON2) != IDYES)
+        return false;
+    if (!RegCreateKeyExW(HKEY_CURRENT_USER,Key,0,0,0,KEY_WRITE,0,&key,0)) {
+        allowed=1; RegSetValueExW(key,L"BrowserAllowed",0,4,(BYTE*)&allowed,sizeof(allowed));
+        RegCloseKey(key);
+    }
+    return true;
+}
 static void configure() {
-    if (MessageBoxW(owner, L"Open rreticle.github.io in your default browser with your current reticle settings?",
-                    L"Open rreticle configurator?", MB_YESNO | MB_ICONINFORMATION | MB_DEFBUTTON2) != IDYES)
-        return;
+    if (!browserAllowed()) return;
     static char url[MaxText + 64];
     static wchar_t target[sizeof(url)];
     const unsigned layers = (showFill ? 1 : 0) | (showOutline ? 2 : 0) | (showCenter ? 4 : 0);
@@ -342,22 +368,69 @@ static void action(int id) {
     }
     remember();
 }
+// Paste config is owner-drawn so it can carry a clear violet outline,
+// filled violet while highlighted. Colors follow the app light/dark setting.
+static bool menuLight=true;
+static const wchar_t PasteText[]=L"Paste config";
+static HFONT menuFont(HWND w) {
+    NONCLIENTMETRICSW metrics={}; metrics.cbSize=sizeof(metrics);
+    if(!SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(metrics),&metrics,0)) return 0;
+    return CreateFontIndirectW(&metrics.lfMenuFont);
+}
+static int scaled(HWND w,int value) {
+    UINT dpi=w?GetDpiForWindow(w):96; if(!dpi) dpi=96;
+    return (int)((value*dpi+48)/96);
+}
+static void measurePaste(HWND w,MEASUREITEMSTRUCT* item) {
+    HDC dc=GetDC(w); HFONT font=menuFont(w); SIZE size={0,16};
+    if(dc) {
+        HGDIOBJ old=font?SelectObject(dc,font):0;
+        GetTextExtentPoint32W(dc,PasteText,sizeof(PasteText)/sizeof(wchar_t)-1,&size);
+        if(old) SelectObject(dc,old);
+        ReleaseDC(w,dc);
+    }
+    if(font) DeleteObject(font);
+    item->itemWidth=size.cx+scaled(w,24);
+    item->itemHeight=size.cy+scaled(w,14);
+}
+static void drawPaste(HWND w,const DRAWITEMSTRUCT* item) {
+    const COLORREF violet=menuLight?RGB(0x51,0x47,0xb0):RGB(0xa5,0x98,0xff);
+    const COLORREF background=menuLight?RGB(0xf9,0xf9,0xf9):RGB(0x2c,0x2c,0x2c);
+    const bool selected=(item->itemState&ODS_SELECTED)!=0;
+    HDC dc=item->hDC; RECT r=item->rcItem;
+    HBRUSH clear=CreateSolidBrush(background);
+    if(clear){ FillRect(dc,&r,clear); DeleteObject(clear); }
+    const int inset=scaled(w,4), radius=scaled(w,8), stroke=scaled(w,2)<2?2:scaled(w,2);
+    HGDIOBJ pen=CreatePen(PS_SOLID,stroke,violet);
+    HBRUSH fill=selected?CreateSolidBrush(violet):0;
+    HGDIOBJ oldPen=pen?SelectObject(dc,pen):0;
+    HGDIOBJ oldBrush=SelectObject(dc,fill?(HGDIOBJ)fill:GetStockObject(NULL_BRUSH));
+    RoundRect(dc,r.left+inset,r.top+inset/2,r.right-inset,r.bottom-inset/2,radius,radius);
+    if(oldPen) SelectObject(dc,oldPen);
+    if(oldBrush) SelectObject(dc,oldBrush);
+    if(pen) DeleteObject(pen);
+    if(fill) DeleteObject(fill);
+    HFONT font=menuFont(w); HGDIOBJ oldFont=font?SelectObject(dc,font):0;
+    SetBkMode(dc,TRANSPARENT_BK);
+    SetTextColor(dc,selected?(menuLight?RGB(0xff,0xff,0xff):RGB(0x1e,0x20,0x26)):(menuLight?RGB(0x1a,0x1a,0x1a):RGB(0xff,0xff,0xff)));
+    RECT text={r.left+scaled(w,14),r.top,r.right-scaled(w,8),r.bottom};
+    DrawTextW(dc,PasteText,-1,&text,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
+    if(oldFont) SelectObject(dc,oldFont);
+    if(font) DeleteObject(font);
+}
 static void menu(HWND w) {
     syncMenuTheme(w);
     POINT p; GetCursorPos(&p);
     HMENU m=CreatePopupMenu();
     if(!m) return;
-    AppendMenuW(m, MF_STRING, Load, L"Paste config");
     DWORD light=1,size=sizeof(light),type=0;
     HKEY theme;
     if(!RegOpenKeyExW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",0,KEY_READ,&theme)){
         RegQueryValueExW(theme,L"AppsUseLightTheme",0,&type,(BYTE*)&light,&size);
         RegCloseKey(theme);
     }
-    DWORD pixels[8*8];
-    for(auto& pixel:pixels)pixel=light?0xff5147b0:0xffa598ff;
-    HANDLE accent=CreateBitmap(8,8,1,32,pixels);
-    if(accent)SetMenuItemBitmaps(m,Load,0,accent,accent);
+    menuLight=light!=0;
+    AppendMenuW(m, MF_OWNERDRAW, Load, (LPCWSTR)(UPTR)Load);
     AppendMenuW(m,MF_SEPARATOR,0,0);
     const wchar_t* reticleAction = enabled ? L"Hide reticle" : L"Show reticle";
     if (quickKeys)
@@ -365,13 +438,13 @@ static void menu(HWND w) {
     AppendMenuW(m, MF_STRING, Enable, reticleAction);
     AppendMenuW(m, MF_STRING, Quick, quickKeys ? L"Disable hotkeys" : L"Enable hotkeys");
     AppendMenuW(m,MF_SEPARATOR,0,0);
-    AppendMenuW(m,MF_STRING,Configure,L"Configure...");
+    AppendMenuW(m,MF_STRING,Configure,L"Configure rreticle");
     AppendMenuW(m,MF_STRING,CopyConfig,L"Copy current config");
     AppendMenuW(m,MF_SEPARATOR,0,0);
     AppendMenuW(m,MF_STRING,Quit,L"Exit");
     SetForegroundWindow(w);
     int selected=TrackPopupMenu(m,TPM_RIGHTBUTTON|TPM_RETURNCMD,p.x,p.y,0,w,0);
-    DestroyMenu(m); if(accent)DeleteObject(accent); PostMessageW(w,WM_NULL,0,0);
+    DestroyMenu(m); PostMessageW(w,WM_NULL,0,0);
     action(selected);
 }
 static LRESULT WINAPI ownerProc(HWND w,UINT m,WPARAM a,LPARAM b) {
@@ -381,6 +454,16 @@ static LRESULT WINAPI ownerProc(HWND w,UINT m,WPARAM a,LPARAM b) {
         if(b==WM_LBUTTONUP) configure();
         if(b==WM_RBUTTONUP) menu(w);
         return 0;
+    case WM_MEASUREITEM: {
+        auto item=(MEASUREITEMSTRUCT*)b;
+        if(item && item->CtlType==ODT_MENU && item->itemID==Load) { measurePaste(w,item); return 1; }
+        break;
+    }
+    case WM_DRAWITEM: {
+        auto item=(const DRAWITEMSTRUCT*)b;
+        if(item && item->CtlType==ODT_MENU && item->itemID==Load) { drawPaste(w,item); return 1; }
+        break;
+    }
     case WM_COPYDATA: {
         auto data=(const COPYDATASTRUCT*)b;
         return data && data->dwData==1 && data->lpData && apply((const char*)data->lpData,data->cbData);
