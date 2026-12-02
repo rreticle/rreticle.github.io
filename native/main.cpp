@@ -46,22 +46,40 @@ static void remember() {
         RegSetValueExW(key,L"Resize",0,4,(BYTE*)&resize,4);
         DWORD on=enabled;
         RegSetValueExW(key,L"Enabled",0,4,(BYTE*)&on,sizeof(on));
-        if (embeddedSeed) RegSetValueExW(key,L"Seed",0,4,(BYTE*)&embeddedSeed,4);
         RegCloseKey(key);
     }
+}
+// Marks the built-in crosshair as applied, so later pastes are not overridden by it.
+static void writeSeed() {
+    HKEY key;
+    if (!embeddedSeed || RegCreateKeyExW(HKEY_CURRENT_USER,Key,0,0,0,KEY_WRITE,0,&key,0)) return;
+    RegSetValueExW(key,L"Seed",0,4,(BYTE*)&embeddedSeed,4);
+    RegCloseKey(key);
+}
+static DWORD readSeed() {
+    HKEY key; DWORD seed=0,type=0,size=4;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,Key,0,KEY_READ,&key)) return 0;
+    if (RegQueryValueExW(key,L"Seed",0,&type,(BYTE*)&seed,&size) || type!=4 || size!=4) seed=0;
+    RegCloseKey(key);
+    return seed;
+}
+static unsigned embeddedConfig(DWORD& seed) {
+    unsigned length=0; seed=2166136261u;
+    while (length<MaxText && Embedded[25+length]) { incoming[length]=Embedded[25+length]; seed=(seed^(BYTE)incoming[length])*16777619u; ++length; }
+    if (!seed) seed=1;
+    return length;
 }
 static void restore() {
     memcpy(saved,Default,sizeof(Default)-1);
     savedSize=sizeof(Default)-1;
     parsePreset(saved,savedSize,active);
     // A crosshair built into this download applies once; after that, pasted configs win.
-    unsigned length=0; DWORD seed=2166136261u;
-    while (length<MaxText && Embedded[25+length]) { incoming[length]=Embedded[25+length]; seed=(seed^(BYTE)incoming[length])*16777619u; ++length; }
+    DWORD seed=0; unsigned length=embeddedConfig(seed);
     candidate={};
     bool fresh=length && parsePreset(incoming,length,candidate);
-    if (fresh) { active=candidate; memcpy(saved,incoming,length); savedSize=length; embeddedSeed=seed?seed:1; }
+    if (fresh) { active=candidate; memcpy(saved,incoming,length); savedSize=length; embeddedSeed=seed; }
     HKEY key;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER,Key,0,KEY_READ,&key)) { if (fresh) remember(); return; }
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,Key,0,KEY_READ,&key)) { if (fresh) { remember(); writeSeed(); } return; }
     DWORD type=0,n=4,known=0,on=1,options=7;
     if (fresh && !RegQueryValueExW(key,L"Seed",0,&type,(BYTE*)&known,&n) && type==4 && n==4 && known==embeddedSeed) fresh=false;
     n=4;
@@ -69,7 +87,7 @@ static void restore() {
         quickKeys=options&8;
         if (!fresh) { showFill=options&1; showOutline=options&2; showCenter=options&4; }
     }
-    if (fresh) { RegCloseKey(key); remember(); return; }
+    if (fresh) { RegCloseKey(key); remember(); writeSeed(); return; }
     n=MaxText; candidate={};
     if (!RegQueryValueExW(key,L"Preset",0,&type,(BYTE*)incoming,&n) &&
         type==REG_BINARY && parsePreset(incoming,n,candidate)) {
@@ -298,7 +316,7 @@ static void addTray() {
     tray={}; tray.cbSize=sizeof(tray); tray.hWnd=owner; tray.uID=1;
     tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP; tray.uCallbackMessage=WM_APP+1;
     tray.hIcon=icon;
-    const wchar_t* name=L"rreticle";
+    const wchar_t* name=L"rreticle\nClick: show or hide\nDouble-click: paste config";
     for(int i=0;name[i];++i) tray.szTip[i]=name[i];
     trayAdded=Shell_NotifyIconW(NIM_ADD,&tray)!=0;
 }
@@ -441,22 +459,31 @@ static void menu(HWND w) {
     DestroyMenu(m); if(accent)DeleteObject(accent); PostMessageW(w,WM_NULL,0,0);
     action(selected);
 }
-// A single click waits one double-click interval so a double click can paste without opening the configurator.
-static bool skipClick;
+// A click shows or hides the reticle after one double-click interval; a double click pastes a config instead.
+// Two clicks inside the interval count as a double click even when the shell sends no WM_LBUTTONDBLCLK.
+static bool clickPending, skipUp;
 static LRESULT WINAPI ownerProc(HWND w,UINT m,WPARAM a,LPARAM b) {
     if(taskbar && m==taskbar) { addTray(); if(!trayAdded) DestroyWindow(w); return 0; }
     switch(m) {
     case WM_APP+1:
-        if(b==WM_LBUTTONUP) { if(skipClick) skipClick=false; else if(!SetTimer(w,2,GetDoubleClickTime(),0)) configure(); }
-        if(b==WM_LBUTTONDBLCLK) { KillTimer(w,2); skipClick=true; pasteConfig(); }
+        if(b==WM_LBUTTONDBLCLK) {
+            if(clickPending) { KillTimer(w,2); clickPending=false; }
+            skipUp=true; pasteConfig();
+        } else if(b==WM_LBUTTONUP) {
+            if(skipUp) skipUp=false;
+            else if(clickPending) { KillTimer(w,2); clickPending=false; pasteConfig(); }
+            else if(SetTimer(w,2,GetDoubleClickTime(),0)) clickPending=true;
+            else toggle();
+        }
         if(b==WM_RBUTTONUP) menu(w);
         return 0;
+    case WM_APP+2: configure(); return 0;
     case WM_COPYDATA: {
         auto data=(const COPYDATASTRUCT*)b;
         return data && data->dwData==1 && data->lpData && apply((const char*)data->lpData,data->cbData);
     }
     case WM_TIMER:
-        if(a==2) { KillTimer(w,2); configure(); return 0; }
+        if(a==2) { KillTimer(w,2); clickPending=false; toggle(); return 0; }
         if(a==1 && !refresh()) failClosed();
         return 0;
     case WM_DISPLAYCHANGE: if(!render()) failClosed(); return 0;
@@ -485,6 +512,11 @@ extern "C" void WINAPI entry() {
     if(!mutex) ExitProcess(1);
     if(GetLastError()==ERROR_ALREADY_EXISTS) {
         HWND old=FindWindowW(Class,0);
+        if(!n) {
+            // A new download with a built-in crosshair hands it to the running copy once.
+            DWORD seed=0; unsigned length=embeddedConfig(seed); candidate={};
+            if(length && seed!=readSeed() && parsePreset(incoming,length,candidate)) { n=length; embeddedSeed=seed; }
+        }
         if(n) {
             COPYDATASTRUCT data={1,n,incoming};
             UPTR applied=0;
@@ -492,7 +524,8 @@ extern "C" void WINAPI entry() {
                 error(L"Settings update not confirmed. Check the running instance and retry.");
                 CloseHandle(mutex); ExitProcess(1);
             }
-        } else if(old) PostMessageW(old,WM_APP+1,0,WM_LBUTTONUP);
+            writeSeed();
+        } else if(old) PostMessageW(old,WM_APP+2,0,0);
         CloseHandle(mutex); ExitProcess(0);
     }
     // Preserve the command-line preset across registry restoration.
