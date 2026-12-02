@@ -12,8 +12,8 @@ extern "C" int _fltused=0;
 
 static const wchar_t* Class=L"rreticle.runtime.05";
 static const wchar_t* Key=L"Software\\rreticle";
-// Default reticle: a 13 px cross, a 1 px black line inside a 1 px inverted outline at 150% intensity.
-static const char Default[]="rr2:ANANH0H0OEPoPoH0H0H0BaAAAACmB9DVByDvC0AAAAABAAAAAAABOEXcPoH0H0H0JJWJAUKUJAUKUJAUKUJAUKUFZKZAUTKUAZKZFUKUJAUKUJAUKUJAUKUJAWE";
+// Default reticle: an 11 px cross, a 1 px black line inside a 1 px inverted outline at 150% intensity.
+static const char Default[]="rr2:ALALH0H0OEPoPoH0H0H0BaAAAACmB9DVByDvC0AAAAABAAAAAAABOEXcPoH0H0H0JGWIUKUIUKUIUKUEYKYAUSUAYKYEUKUIUKUIUKUIWD";
 static HINSTANCE instance;
 static HWND owner;
 static HICON icon;
