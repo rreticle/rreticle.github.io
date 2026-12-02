@@ -4,7 +4,7 @@ An adaptive crosshair overlay designed to maximize visibility and minimize visua
 
 ## Get started
 
-1. Design your crosshair at [rreticle.github.io](https://rreticle.github.io), then click **Download with this crosshair**.
+1. Design your crosshair at [rreticle.github.io](https://rreticle.github.io), then click **Download rreticle**.
 2. Run `rreticle.exe`. Windows may warn you because the app isn't signed yet. Click **More info**, then **Run anyway**.
 3. The crosshair you designed appears in the center of the screen, and the Rreticle icon appears in your system tray.
 
