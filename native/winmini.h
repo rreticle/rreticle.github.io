@@ -58,6 +58,8 @@ typedef struct {float v[3][3];} MAGTRANSFORM; typedef struct {float v[5][5];} MA
 #define NIF_TIP 4
 #define MF_STRING 0
 #define MF_CHECKED 8
+#define MF_GRAYED 1
+#define MF_POPUP 0x10
 #define MF_SEPARATOR 0x800
 #define TPM_RIGHTBUTTON 2
 #define TPM_RETURNCMD 0x100
