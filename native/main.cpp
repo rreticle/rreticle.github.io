@@ -368,55 +368,112 @@ static void action(int id) {
     }
     remember();
 }
-// Paste config is owner-drawn so it can carry a clear violet outline,
-// filled violet while highlighted. Colors follow the app light/dark setting.
+// The tray menu is fully owner-drawn so every item is large, high-contrast and
+// consistent with the Windows app theme: an icon per item, a clear highlight,
+// and Paste config as a solid violet button.
+struct MenuEntry { UINT id; const wchar_t* text; const wchar_t* shortcut; wchar_t glyph; };
 static bool menuLight=true;
-static const wchar_t PasteText[]=L"Paste config";
-static HFONT menuFont(HWND w) {
-    NONCLIENTMETRICSW metrics={}; metrics.cbSize=sizeof(metrics);
-    if(!SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(metrics),&metrics,0)) return 0;
-    return CreateFontIndirectW(&metrics.lfMenuFont);
-}
+static HFONT menuText=0, menuBold=0, menuGlyph=0;
 static int scaled(HWND w,int value) {
     UINT dpi=w?GetDpiForWindow(w):96; if(!dpi) dpi=96;
     return (int)((value*dpi+48)/96);
 }
-static void measurePaste(HWND w,MEASUREITEMSTRUCT* item) {
-    HDC dc=GetDC(w); HFONT font=menuFont(w); SIZE size={0,16};
+static void menuFonts(bool create) {
+    HFONT* fonts[]={&menuText,&menuBold,&menuGlyph};
+    for (HFONT* f:fonts) if(*f){ DeleteObject(*f); *f=0; }
+    if(!create) return;
+    NONCLIENTMETRICSW metrics={}; metrics.cbSize=sizeof(metrics);
+    if(!SystemParametersInfoW(SPI_GETNONCLIENTMETRICS,sizeof(metrics),&metrics,0)) return;
+    LOGFONTW f=metrics.lfMenuFont;
+    f.lfHeight=f.lfHeight*5/4;                     // 25% larger than the system menu
+    f.lfWeight=500; menuText=CreateFontIndirectW(&f);
+    f.lfWeight=700; menuBold=CreateFontIndirectW(&f);
+    LOGFONTW g={}; g.lfHeight=f.lfHeight; g.lfWeight=400; g.lfCharSet=1; g.lfQuality=5;
+    const wchar_t face[]=L"Segoe MDL2 Assets";
+    for(unsigned i=0;i<sizeof(face)/sizeof(wchar_t);++i) g.lfFaceName[i]=face[i];
+    menuGlyph=CreateFontIndirectW(&g);
+}
+static COLORREF mix(COLORREF a,COLORREF b,int pct) {
+    auto c=[&](int s){ return (((a>>s)&255)*(100-pct)+((b>>s)&255)*pct)/100; };
+    return RGB(c(0),c(8),c(16));
+}
+static int textWidth(HDC dc,HFONT font,const wchar_t* text) {
+    if(!text) return 0;
+    int n=0; while(text[n]) ++n;
+    SIZE size={0,0}; HGDIOBJ old=font?SelectObject(dc,font):0;
+    GetTextExtentPoint32W(dc,text,n,&size);
+    if(old) SelectObject(dc,old);
+    return size.cx;
+}
+static void measureEntry(HWND w,MEASUREITEMSTRUCT* item) {
+    auto e=(const MenuEntry*)item->itemData;
+    if(!e) { item->itemWidth=scaled(w,40); item->itemHeight=scaled(w,11); return; }
+    HDC dc=GetDC(w); int width=0, height=scaled(w,16);
     if(dc) {
-        HGDIOBJ old=font?SelectObject(dc,font):0;
-        GetTextExtentPoint32W(dc,PasteText,sizeof(PasteText)/sizeof(wchar_t)-1,&size);
+        SIZE size={0,0}; HGDIOBJ old=menuText?SelectObject(dc,menuText):0;
+        GetTextExtentPoint32W(dc,L"Ag",2,&size); height=size.cy;
         if(old) SelectObject(dc,old);
+        width=textWidth(dc,e->id==Load?menuBold:menuText,e->text);
+        if(e->shortcut) width+=scaled(w,28)+textWidth(dc,menuText,e->shortcut);
         ReleaseDC(w,dc);
     }
-    if(font) DeleteObject(font);
-    item->itemWidth=size.cx+scaled(w,24);
-    item->itemHeight=size.cy+scaled(w,14);
+    item->itemWidth=width+scaled(w,62);
+    if((int)item->itemWidth<scaled(w,250)) item->itemWidth=scaled(w,250);
+    item->itemHeight=height+scaled(w,e->id==Load?22:16);
 }
-static void drawPaste(HWND w,const DRAWITEMSTRUCT* item) {
-    const COLORREF violet=menuLight?RGB(0x51,0x47,0xb0):RGB(0xa5,0x98,0xff);
-    const COLORREF background=menuLight?RGB(0xf9,0xf9,0xf9):RGB(0x2c,0x2c,0x2c);
-    const bool selected=(item->itemState&ODS_SELECTED)!=0;
-    HDC dc=item->hDC; RECT r=item->rcItem;
-    HBRUSH clear=CreateSolidBrush(background);
-    if(clear){ FillRect(dc,&r,clear); DeleteObject(clear); }
-    const int inset=scaled(w,4), radius=scaled(w,8), stroke=scaled(w,2)<2?2:scaled(w,2);
-    HGDIOBJ pen=CreatePen(PS_SOLID,stroke,violet);
-    HBRUSH fill=selected?CreateSolidBrush(violet):0;
-    HGDIOBJ oldPen=pen?SelectObject(dc,pen):0;
-    HGDIOBJ oldBrush=SelectObject(dc,fill?(HGDIOBJ)fill:GetStockObject(NULL_BRUSH));
-    RoundRect(dc,r.left+inset,r.top+inset/2,r.right-inset,r.bottom-inset/2,radius,radius);
+static void fillRound(HDC dc,RECT r,int radius,COLORREF fill,COLORREF edge,int stroke) {
+    HGDIOBJ pen=CreatePen(PS_SOLID,stroke,edge);
+    HBRUSH brush=CreateSolidBrush(fill);
+    HGDIOBJ oldPen=pen?SelectObject(dc,pen):0, oldBrush=brush?SelectObject(dc,brush):0;
+    RoundRect(dc,r.left,r.top,r.right,r.bottom,radius,radius);
     if(oldPen) SelectObject(dc,oldPen);
     if(oldBrush) SelectObject(dc,oldBrush);
     if(pen) DeleteObject(pen);
-    if(fill) DeleteObject(fill);
-    HFONT font=menuFont(w); HGDIOBJ oldFont=font?SelectObject(dc,font):0;
+    if(brush) DeleteObject(brush);
+}
+static void drawEntry(HWND w,const DRAWITEMSTRUCT* item) {
+    const COLORREF bg=menuLight?RGB(0xff,0xff,0xff):RGB(0x20,0x21,0x26);
+    const COLORREF fg=menuLight?RGB(0x14,0x15,0x1a):RGB(0xf4,0xf4,0xf7);
+    const COLORREF muted=menuLight?RGB(0x5c,0x5e,0x6a):RGB(0xb4,0xb6,0xc2);
+    const COLORREF violet=menuLight?RGB(0x51,0x47,0xb0):RGB(0xa5,0x98,0xff);
+    const COLORREF onViolet=menuLight?RGB(0xff,0xff,0xff):RGB(0x14,0x15,0x1a);
+    HDC dc=item->hDC; RECT r=item->rcItem;
+    HBRUSH clear=CreateSolidBrush(bg);
+    if(clear){ FillRect(dc,&r,clear); DeleteObject(clear); }
+    auto e=(const MenuEntry*)item->itemData;
+    if(!e) {                                      // separator: a clear full-width rule
+        RECT line={r.left+scaled(w,12),(r.top+r.bottom)/2,r.right-scaled(w,12),(r.top+r.bottom)/2+(scaled(w,1)<1?1:scaled(w,1))};
+        HBRUSH b=CreateSolidBrush(mix(bg,fg,22)); if(b){ FillRect(dc,&line,b); DeleteObject(b); }
+        return;
+    }
+    const bool hot=(item->itemState&ODS_SELECTED)!=0, primary=e->id==Load;
+    const int stroke=scaled(w,2)<2?2:scaled(w,2), radius=scaled(w,10);
+    RECT pill={r.left+scaled(w,6),r.top+scaled(w,primary?5:2),r.right-scaled(w,6),r.bottom-scaled(w,primary?5:2)};
+    COLORREF text=fg, icon=violet, hint=muted;
+    if(primary) {
+        fillRound(dc,pill,radius,hot?mix(violet,menuLight?RGB(0,0,0):RGB(255,255,255),18):violet,
+                  hot?fg:violet,stroke);
+        text=icon=hint=onViolet;
+    } else if(hot) {
+        fillRound(dc,pill,radius,mix(bg,violet,menuLight?14:26),violet,stroke);
+    }
     SetBkMode(dc,TRANSPARENT_BK);
-    SetTextColor(dc,selected?(menuLight?RGB(0xff,0xff,0xff):RGB(0x1e,0x20,0x26)):(menuLight?RGB(0x1a,0x1a,0x1a):RGB(0xff,0xff,0xff)));
-    RECT text={r.left+scaled(w,14),r.top,r.right-scaled(w,8),r.bottom};
-    DrawTextW(dc,PasteText,-1,&text,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
-    if(oldFont) SelectObject(dc,oldFont);
-    if(font) DeleteObject(font);
+    if(menuGlyph && e->glyph) {
+        wchar_t g[2]={e->glyph,0};
+        HGDIOBJ old=SelectObject(dc,menuGlyph); SetTextColor(dc,icon);
+        RECT box={pill.left+scaled(w,8),r.top,pill.left+scaled(w,38),r.bottom};
+        DrawTextW(dc,g,1,&box,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
+        SelectObject(dc,old);
+    }
+    HGDIOBJ old=SelectObject(dc,primary&&menuBold?menuBold:menuText);
+    SetTextColor(dc,text);
+    RECT label={pill.left+scaled(w,46),r.top,pill.right-scaled(w,12),r.bottom};
+    DrawTextW(dc,e->text,-1,&label,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
+    if(e->shortcut) {
+        SelectObject(dc,menuText); SetTextColor(dc,hint);
+        DrawTextW(dc,e->shortcut,-1,&label,DT_SINGLELINE|DT_VCENTER|DT_RIGHT|DT_NOPREFIX);
+    }
+    SelectObject(dc,old);
 }
 static void menu(HWND w) {
     syncMenuTheme(w);
@@ -430,21 +487,28 @@ static void menu(HWND w) {
         RegCloseKey(theme);
     }
     menuLight=light!=0;
-    AppendMenuW(m, MF_OWNERDRAW, Load, (LPCWSTR)(UPTR)Load);
-    AppendMenuW(m,MF_SEPARATOR,0,0);
-    const wchar_t* reticleAction = enabled ? L"Hide reticle" : L"Show reticle";
-    if (quickKeys)
-        reticleAction = enabled ? L"Hide reticle\tCtrl+Alt+R" : L"Show reticle\tCtrl+Alt+R";
-    AppendMenuW(m, MF_STRING, Enable, reticleAction);
-    AppendMenuW(m, MF_STRING, Quick, quickKeys ? L"Disable hotkeys" : L"Enable hotkeys");
-    AppendMenuW(m,MF_SEPARATOR,0,0);
-    AppendMenuW(m,MF_STRING,Configure,L"Configure rreticle");
-    AppendMenuW(m,MF_STRING,CopyConfig,L"Copy current config");
-    AppendMenuW(m,MF_SEPARATOR,0,0);
-    AppendMenuW(m,MF_STRING,Quit,L"Exit");
+    menuFonts(true);
+    // Segoe MDL2 Assets glyphs: Paste, Hide/View, Keyboard, Settings, Copy, Close.
+    const MenuEntry entries[]={
+        {Load,L"Paste config",0,0xE77F},
+        {0,0,0,0},
+        {Enable,enabled?L"Hide reticle":L"Show reticle",quickKeys?L"Ctrl+Alt+R":0,enabled?(wchar_t)0xED1A:(wchar_t)0xE890},
+        {Quick,quickKeys?L"Disable hotkeys":L"Enable hotkeys",0,0xE765},
+        {0,0,0,0},
+        {Configure,L"Configure rreticle",0,0xE713},
+        {CopyConfig,L"Copy current config",0,0xE8C8},
+        {0,0,0,0},
+        {Quit,L"Exit",0,0xE8BB},
+    };
+    for(const auto& e:entries)
+        AppendMenuW(m,e.text?MF_OWNERDRAW:(MF_OWNERDRAW|MF_SEPARATOR),e.id,(LPCWSTR)(e.text?&e:nullptr));
+    HBRUSH back=CreateSolidBrush(menuLight?RGB(0xff,0xff,0xff):RGB(0x20,0x21,0x26));
+    MENUINFO info={}; info.cbSize=sizeof(info); info.fMask=MIM_BACKGROUND; info.hbrBack=back;
+    if(back) SetMenuInfo(m,&info);
     SetForegroundWindow(w);
     int selected=TrackPopupMenu(m,TPM_RIGHTBUTTON|TPM_RETURNCMD,p.x,p.y,0,w,0);
-    DestroyMenu(m); PostMessageW(w,WM_NULL,0,0);
+    DestroyMenu(m); if(back) DeleteObject(back); menuFonts(false);
+    PostMessageW(w,WM_NULL,0,0);
     action(selected);
 }
 static LRESULT WINAPI ownerProc(HWND w,UINT m,WPARAM a,LPARAM b) {
@@ -456,12 +520,12 @@ static LRESULT WINAPI ownerProc(HWND w,UINT m,WPARAM a,LPARAM b) {
         return 0;
     case WM_MEASUREITEM: {
         auto item=(MEASUREITEMSTRUCT*)b;
-        if(item && item->CtlType==ODT_MENU && item->itemID==Load) { measurePaste(w,item); return 1; }
+        if(item && item->CtlType==ODT_MENU) { measureEntry(w,item); return 1; }
         break;
     }
     case WM_DRAWITEM: {
         auto item=(const DRAWITEMSTRUCT*)b;
-        if(item && item->CtlType==ODT_MENU && item->itemID==Load) { drawPaste(w,item); return 1; }
+        if(item && item->CtlType==ODT_MENU) { drawEntry(w,item); return 1; }
         break;
     }
     case WM_COPYDATA: {
