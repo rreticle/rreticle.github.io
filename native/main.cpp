@@ -431,18 +431,24 @@ static void menu(HWND w) {
     DestroyMenu(m); if(accent)DeleteObject(accent); PostMessageW(w,WM_NULL,0,0);
     action(selected);
 }
+// A single click waits one double-click interval so a double click can paste without opening the configurator.
+static bool skipClick;
 static LRESULT WINAPI ownerProc(HWND w,UINT m,WPARAM a,LPARAM b) {
     if(taskbar && m==taskbar) { addTray(); if(!trayAdded) DestroyWindow(w); return 0; }
     switch(m) {
     case WM_APP+1:
-        if(b==WM_LBUTTONUP) configure();
+        if(b==WM_LBUTTONUP) { if(skipClick) skipClick=false; else if(!SetTimer(w,2,GetDoubleClickTime(),0)) configure(); }
+        if(b==WM_LBUTTONDBLCLK) { KillTimer(w,2); skipClick=true; pasteConfig(); }
         if(b==WM_RBUTTONUP) menu(w);
         return 0;
     case WM_COPYDATA: {
         auto data=(const COPYDATASTRUCT*)b;
         return data && data->dwData==1 && data->lpData && apply((const char*)data->lpData,data->cbData);
     }
-    case WM_TIMER: if(a==1 && !refresh()) failClosed(); return 0;
+    case WM_TIMER:
+        if(a==2) { KillTimer(w,2); configure(); return 0; }
+        if(a==1 && !refresh()) failClosed();
+        return 0;
     case WM_DISPLAYCHANGE: if(!render()) failClosed(); return 0;
     case WM_HOTKEY: action((int)a); return 0;
     case WM_CLOSE: DestroyWindow(w); return 0;
