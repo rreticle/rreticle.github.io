@@ -133,17 +133,17 @@ static bool render() {
     for (int i=0;i<3;++i) {
         if (!kinds[i+1]) continue;
         auto& l=layers[i];
-        const int* rgb=i==1?active.outline:active.center;
+        const int* rgb=i==0?active.fill+3:i==1?active.outline:active.center;
         l.color=RGB(rgb[0],rgb[1],rgb[2]);
         l.host=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|
             WS_EX_LAYERED|WS_EX_NOACTIVATE,L"rreticle.layer",L"",WS_POPUP|WS_CLIPCHILDREN,
             x,y,width,height,0,0,instance,0);
         if (!l.host) goto fail;
-        if (!SetLayeredWindowAttributes(l.host,0,i==1?(BYTE)((active.opacity*255+50)/100):255,LWA_ALPHA)) goto fail;
+        if (!SetLayeredWindowAttributes(l.host,0,(BYTE)(((i==0?100-active.fill[0]:i==1?active.opacity:100)*255+50)/100),LWA_ALPHA)) goto fail;
         HRGN shape=region(i+1);
         if (!shape) goto fail;
         if (!SetWindowRgn(l.host,shape,FALSE)) { DeleteObject(shape); goto fail; }
-        if (i==0 || (i==1 && !active.customOutline)) {
+        if ((i==0 && !active.fill[2]) || (i==1 && !active.customOutline)) {
             if (!magnification) goto fail;
             l.mag=CreateWindowExW(0,L"Magnifier",L"",WS_CHILD|WS_VISIBLE,
                 0,0,width,height,l.host,0,instance,0);
@@ -347,6 +347,18 @@ static void menu(HWND w) {
     POINT p; GetCursorPos(&p);
     HMENU m=CreatePopupMenu();
     if(!m) return;
+    AppendMenuW(m, MF_STRING, Load, L"Paste config");
+    DWORD light=1,size=sizeof(light),type=0;
+    HKEY theme;
+    if(!RegOpenKeyExW(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",0,KEY_READ,&theme)){
+        RegQueryValueExW(theme,L"AppsUseLightTheme",0,&type,(BYTE*)&light,&size);
+        RegCloseKey(theme);
+    }
+    DWORD pixels[8*8];
+    for(auto& pixel:pixels)pixel=light?0xff5147b0:0xffa598ff;
+    HANDLE accent=CreateBitmap(8,8,1,32,pixels);
+    if(accent)SetMenuItemBitmaps(m,Load,0,accent,accent);
+    AppendMenuW(m,MF_SEPARATOR,0,0);
     const wchar_t* reticleAction = enabled ? L"Hide reticle" : L"Show reticle";
     if (quickKeys)
         reticleAction = enabled ? L"Hide reticle\tCtrl+Alt+R" : L"Show reticle\tCtrl+Alt+R";
@@ -354,13 +366,12 @@ static void menu(HWND w) {
     AppendMenuW(m, MF_STRING, Quick, quickKeys ? L"Disable hotkeys" : L"Enable hotkeys");
     AppendMenuW(m,MF_SEPARATOR,0,0);
     AppendMenuW(m,MF_STRING,Configure,L"Configure...");
-    AppendMenuW(m,MF_STRING,Load,L"Paste config");
     AppendMenuW(m,MF_STRING,CopyConfig,L"Copy current config");
     AppendMenuW(m,MF_SEPARATOR,0,0);
     AppendMenuW(m,MF_STRING,Quit,L"Exit");
     SetForegroundWindow(w);
     int selected=TrackPopupMenu(m,TPM_RIGHTBUTTON|TPM_RETURNCMD,p.x,p.y,0,w,0);
-    DestroyMenu(m); PostMessageW(w,WM_NULL,0,0);
+    DestroyMenu(m); if(accent)DeleteObject(accent); PostMessageW(w,WM_NULL,0,0);
     action(selected);
 }
 static LRESULT WINAPI ownerProc(HWND w,UINT m,WPARAM a,LPARAM b) {

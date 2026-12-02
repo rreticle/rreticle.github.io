@@ -4,6 +4,8 @@ constexpr int Limit = 96, MaxText = 12000;
 struct Preset {
     int w, h, x, y, contrast, saturation, amount, bias[3];
     int opacity, modulation, customOutline, outline[3], center[3];
+    int separateOutline,outlineFilter[6];
+    int fill[6]; // transparency, white blend, custom flag, red, green, blue
     unsigned char mask[Limit * Limit]; // 0 empty, 1 filter, 2 outline, 3 color, 4 color over fill, 5 color over outline
 };
 struct Reader {
@@ -37,7 +39,7 @@ inline int digit(char c) {
         c>='0'&&c<='9'?c-'0'+52:c=='-'?62:c=='_'?63:-1;
 }
 inline bool parseConfig(const char* text,unsigned n,Preset& c) {
-    if(n<43 || n>MaxText || text[0]!='r'||text[1]!='r'||text[2]!='1'||text[3]!=':') return false;
+    if(n<43 || n>MaxText || text[0]!='r'||text[1]!='r'||(text[2]!='1' && text[2]!='2')||text[3]!=':') return false;
     int* fields[]={&c.w,&c.h,&c.x,&c.y,&c.contrast,&c.saturation,&c.amount,
         &c.bias[0],&c.bias[1],&c.bias[2],&c.opacity,&c.modulation,&c.customOutline,
         &c.outline[0],&c.outline[1],&c.outline[2],&c.center[0],&c.center[1],&c.center[2]};
@@ -50,6 +52,29 @@ inline bool parseConfig(const char* text,unsigned n,Preset& c) {
         *fields[i]=lo[i]+64*a+b;
         if(*fields[i]>hi[i]) return false;
     }
+    for(int& v:c.fill)v=0;
+    c.separateOutline=0;for(int& v:c.outlineFilter)v=0;
+    if(text[2]=='2'){
+        constexpr int maximum[]={90,100,1,255,255,255};
+        if(n<57)return false;
+        for(int i=0;i<6;++i){
+            int a=digit(text[pos++]),b=digit(text[pos++]);
+            if(a<0||b<0||64*a+b>maximum[i])return false;
+            c.fill[i]=64*a+b;
+        }
+        if(text[pos++]!='A')return false;
+        c.separateOutline=digit(text[pos++]);
+        if(c.separateOutline<0||c.separateOutline>1)return false;
+        if(c.separateOutline){
+            if(n<69)return false;
+            for(int i=0;i<6;++i){
+                int a=digit(text[pos++]),b=digit(text[pos++]);
+                int v=lo[4+i]+64*a+b;
+                if(a<0||b<0||v>hi[4+i])return false;
+                c.outlineFilter[i]=v;
+            }
+        }
+    }
     int used=0,total=c.w*c.h; bool any=false;
     while(pos<n) {
         int d=digit(text[pos++]);
@@ -61,7 +86,9 @@ inline bool parseConfig(const char* text,unsigned n,Preset& c) {
 }
 inline bool parsePreset(const char* text, unsigned n, Preset& c) {
     if (!n || n > MaxText) return false;
-    if(n>=4 && text[0]=='r' && text[1]=='r' && text[2]=='1' && text[3]==':') return parseConfig(text,n,c);
+    if(n>=4 && text[0]=='r' && text[1]=='r' && (text[2]=='1'||text[2]=='2') && text[3]==':') return parseConfig(text,n,c);
+    for(int& v:c.fill)v=0;
+    c.separateOutline=0;for(int& v:c.outlineFilter)v=0;
     Reader r{text, text+n};
     int version;
     if (!r.word("rreticle") || !r.number(version,1,1) ||
@@ -104,6 +131,18 @@ inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
         int v=fields[i]-lo[i];if(v<0||v>4095)return 0;
         out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];
     }
+    bool extended=c.separateOutline!=0;
+    for(int v:c.fill)extended|=v!=0;
+    if(extended){
+        if(cap<n+14+(c.separateOutline?12:0))return 0;
+        out[2]='2';
+        for(int v:c.fill){if(v<0||v>255)return 0;out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];}
+        out[n++]='A';out[n++]=alphabet[c.separateOutline?1:0];
+        if(c.separateOutline)for(int i=0;i<6;++i){
+            int v=c.outlineFilter[i]-lo[4+i];if(v<0||v>4095)return 0;
+            out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];
+        }
+    }
     bool any=false;int total=c.w*c.h;
     for(int i=0;i<total;) {
         int v=c.mask[i],run=1;if(v>5||n>=cap)return 0;
@@ -116,11 +155,13 @@ inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
 inline void matrix(const Preset& c, float (&m)[5][5], bool outline) {
     for (auto& row:m) for (float& v:row) v=0;
     const float lum[3]={.2126f,.7152f,.0722f};
-    float k=c.contrast/1000.f, s=c.saturation/1000.f, a=c.amount/1000.f;
-    float mod=outline?c.modulation/100.f:0;
+    const int fillFilter[]={c.contrast,c.saturation,c.amount,c.bias[0],c.bias[1],c.bias[2]};
+    const int* f=(outline&&c.separateOutline)?c.outlineFilter:fillFilter;
+    float k=f[0]/1000.f, s=f[1]/1000.f, a=f[2]/1000.f;
+    float mod=(outline?c.modulation:c.fill[1])/100.f;
     for (int i=0;i<3;++i) for (int j=0;j<3;++j)
         m[i][j]=(-k*(lum[i]*(1-s)+(i==j?s:0))*a+(i==j?1-a:0))*(1-mod);
-    for (int j=0;j<3;++j) m[4][j]=((1+k)*.5f+c.bias[j]/1000.f)*a*(1-mod)+mod;
+    for (int j=0;j<3;++j) m[4][j]=((1+k)*.5f+f[3+j]/1000.f)*a*(1-mod)+mod;
     m[3][3]=m[4][4]=1;
 }
 

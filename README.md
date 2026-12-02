@@ -1,4 +1,4 @@
-# яReticle — v0.5.7 · provisional
+# яReticle — v0.5.8 · provisional
 
 An adaptive crosshair overlay designed to maximize visibility and minimize visual interference. It dynamically inverts and filters RGB values beneath the reticle to keep it visible without drawing attention away from the target.
 
@@ -21,3 +21,5 @@ Plain text, version 1. Size 1–96 physical pixels in both axes; offsets ±500. 
 
 ## Compact config code
 `rr1:` followed by 19 pairs of base64url digits and a run-length encoded mask. Alphabet: `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_`. Each pair stores a field minus its minimum (first digit times 64 plus second digit). Fields and bounds are defined in native/preset.h and web/index.template.html. Each remaining digit encodes mask value times 10 plus run length minus one (runs of 1–10 pixels). This is a lossless encoding, not encryption or executable code; there is no compression library. Both parsers validate every field and the exact decoded mask size. Legacy version 1 text remains readable. The code is visible and selectable; Copy config is the primary action and Paste config loads a shared code in the browser. Native Paste config applies it directly. Browser clipboard access may require permission; manual paste is supported. The renderer is unchanged.
+
+Extended rr2 configs include six fill values after the center color, each encoded in two base64url digits: transparency, white blend, custom color flag, red, green and blue. The next pair is 0 for a shared adaptive response or 1 for an independent outline response. When independent, six more pairs encode outline contrast, saturation, amount and RGB bias using the fill filter bounds. The remaining digits encode the pixel mask.
