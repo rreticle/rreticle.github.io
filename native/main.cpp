@@ -37,7 +37,9 @@ static void error(const wchar_t* message) {
 // Config slot the website fills in when someone downloads the app; empty in the published build.
 static volatile char Embedded[25+MaxText]="RRETICLE-EMBEDDED-CONFIG:";
 static DWORD embeddedSeed;
+static bool uninstalled; // set once Uninstall starts, so nothing writes the key again
 static void remember() {
+    if (uninstalled) return;
     HKEY key;
     if (!RegCreateKeyExW(HKEY_CURRENT_USER,Key,0,0,0,KEY_WRITE,0,&key,0)) {
         RegSetValueExW(key,L"Preset",0,REG_BINARY,(BYTE*)saved,savedSize);
@@ -326,7 +328,7 @@ static void toggle() {
     if (!render()) { enabled=false; stop(); error(L"The reticle could not be started."); }
     remember();
 }
-enum { Enable=1, Load=2, Quit=3, Fill=4, Outline=5, Center=6, Larger=7, Smaller=8, Quick=10, Configure=11, CopyConfig=12,
+enum { Enable=1, Load=2, Quit=3, Fill=4, Outline=5, Center=6, Larger=7, Smaller=8, Quick=10, Configure=11, CopyConfig=12, Uninstall=13,
        ProfileSave=20, ProfileReplace=21, ProfileLoad=31 }; // ProfileReplace and ProfileLoad take slots 0-2
 // Three saved configs, kept as Profile1-Profile3 beside Preset in the same registry key.
 static char profiles[3][MaxText];
@@ -401,6 +403,23 @@ static void configure() {
     if ((UPTR)ShellExecuteW(owner, L"open", target, 0, 0, SW_SHOW) <= 32)
         error(L"Could not open the configurator in your browser.");
 }
+// Uninstall deletes the settings key (Preset, profiles, everything), closes the overlay, and asks cmd.exe to
+// delete this file once the process has exited. A running program cannot delete its own file directly.
+static void uninstall() {
+    static wchar_t path[1024], args[1100];
+    DWORD n=GetModuleFileNameW(0,path,1024);
+    if (!n || n>=1000) { error(L"Could not find rreticle.exe."); return; }
+    if (MessageBoxW(owner,L"Remove rreticle from this computer?\n\nThis deletes its settings and profiles (HKEY_CURRENT_USER\\Software\\rreticle), then deletes rreticle.exe.",
+        L"Uninstall rreticle",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES) return;
+    uninstalled=true;
+    RegDeleteKeyW(HKEY_CURRENT_USER,Key);
+    const wchar_t* prefix=L"/c ping 127.0.0.1 -n 3 >nul & del /f /q \"";
+    unsigned k=0; while (prefix[k]) { args[k]=prefix[k]; ++k; }
+    for (DWORD i=0;i<n;++i) args[k++]=path[i];
+    args[k++]=L'"'; args[k]=0;
+    ShellExecuteW(0,L"open",L"cmd.exe",args,0,0);
+    DestroyWindow(owner);
+}
 static void action(int id) {
     if(id==Enable) { toggle(); return; }
     if(id==Load) { pasteConfig(); return; }
@@ -414,6 +433,7 @@ static void action(int id) {
     }
     if(id==Configure) { configure(); return; }
     if(id==Quit) { DestroyWindow(owner); return; }
+    if(id==Uninstall) { uninstall(); return; }
     if(id==Quick) {
         quickKeys=!quickKeys;
         if(!hotkeys(quickKeys)) { quickKeys=false; error(L"One or more hotkeys are already in use."); }
@@ -514,6 +534,7 @@ static void menu(HWND w) {
     AppendMenuW(m,MF_STRING,Configure,L"Configure rreticle");
     AppendMenuW(m,MF_STRING,CopyConfig,L"Copy current config");
     AppendMenuW(m,MF_SEPARATOR,0,0);
+    AppendMenuW(m,MF_STRING,Uninstall,L"Uninstall rreticle");
     AppendMenuW(m,MF_STRING,Quit,L"Exit");
     SetForegroundWindow(w);
     int selected=TrackPopupMenu(m,TPM_RIGHTBUTTON|TPM_RETURNCMD,p.x,p.y,0,w,0);
