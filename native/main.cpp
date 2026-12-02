@@ -13,7 +13,7 @@ extern "C" int _fltused=0;
 static const wchar_t* Class=L"rreticle.runtime.05";
 static const wchar_t* Key=L"Software\\rreticle";
 // Default reticle: a 12 px cross with an inverted fill and a 1 px violet outline, matching the app icon.
-static const char Default[]="rr1:ANANH0H0OEPoPoH0H0H0BaA8ABClCYD_ByDvC0EXJULUJULUJULUJULUEZLaTLVTLaLZEULUJULUJULUJULUJXE";
+static const char Default[]="rr1:ANANH0H0OEPoPoH0H0H0BaAAABCmB9DVByDvC0EXJULUJULUJULUJULUEZLaTLVTLaLZEULUJULUJULUJULUJXE";
 static HINSTANCE instance;
 static HWND owner;
 static HICON icon;
@@ -438,7 +438,7 @@ static void menu(HWND w) {
         RegQueryValueExW(theme,L"AppsUseLightTheme",0,&type,(BYTE*)&light,&size);
         RegCloseKey(theme);
     }
-    HANDLE accent=pasteIcon(w,light?0x6a5be0:0xa598ff);
+    HANDLE accent=pasteIcon(w,light?0x7d55c0:0xa67dd5);
     MENUITEMINFOW item={}; item.cbSize=sizeof(item); item.fMask=MIIM_BITMAP;
     item.hbmpItem=accent;
     if(accent)SetMenuItemInfoW(m,Load,0,&item);
