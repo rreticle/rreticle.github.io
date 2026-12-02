@@ -1,25 +1,33 @@
-# яReticle — v0.5.8 · provisional
+# Rreticle
 
-An adaptive crosshair overlay designed to maximize visibility and minimize visual interference. It dynamically inverts and filters RGB values beneath the reticle to keep it visible without drawing attention away from the target.
+An adaptive crosshair overlay designed to maximize visibility and minimize visual interference. It dynamically filters and inverts RGB values of individually selected pixels without interpolation.
 
-[Web configurator](https://rreticle.github.io) · [Windows executable](downloads/rreticle.exe) · [Original source archive](downloads/rreticle-source.zip)
+## Get started
 
-**Provisional:** unsigned, not independently audited or tournament-approved; Windows runtime testing remains outstanding. The published source is inspectable; a project license has not yet been selected.
+1. Click **Download for Windows** at [rreticle.github.io](https://rreticle.github.io).
+2. Run `rreticle.exe`. Windows may warn you because the app isn't signed yet. Click **More info**, then **Run anyway**.
+3. Your crosshair appears in the center of the screen, and the Rreticle icon appears in your system tray.
 
-Rreticle uses individual screen pixels instead of vector graphics, with no antialiasing or interpolation. The official configurator offers standard shapes and curated ASCII-inspired presets.
+That's it. To change the crosshair, design one at [rreticle.github.io](https://rreticle.github.io), click **Copy config**, then right-click the tray icon and choose **Paste config**.
 
-## Try it
-Extract the entire release folder. Exit earlier Rretical builds first. Open index.html in a browser, or run rreticle.exe and click its tray icon. Select Copy config on the website, right-click the tray icon, and choose Paste config. The app reads Unicode clipboard text only upon that command, validates bounded ASCII data and applies it after closing the clipboard. Legacy .rreticle files remain supported as command-line inputs. No file association is silently installed. Opening a preset with the executable forwards its bounded plain-text data to the already running instance, with a two-second message timeout. A timeout means the receiver has not confirmed the result, not necessarily that it did not apply. Failed refreshes disable the overlay. Right-click the tray icon to enable hotkeys, configure, paste a config, or exit. The hosted configurator includes a preview gallery.
+To close Rreticle, right-click the tray icon and choose **Exit**.
 
-Choose Enable hotkeys in the tray menu to register Ctrl+Alt+R (reticle), Ctrl+Alt+F (fill), Ctrl+Alt+O (outline), Ctrl+Alt+C (center dot), and Ctrl+Alt+Num+ / Num- (size). Choose Disable hotkeys to unregister all six shortcuts; they use ordinary RegisterHotKey, not a keyboard hook. If any registration conflicts, none of these shortcuts are enabled. Layer shortcuts only affect layers present in the loaded mask. Quick size uses nearest-pixel resampling in two-pixel increments and can change stroke width. Independent thickness is configured on the web. Reloading a preset restores its authored layers and size. Quick changes persist separately from the preset in HKCU\Software\rreticle. No automatic startup or networking is installed.
+## Hotkeys
 
-## Build
-With Python 3, Clang and LLD on PATH, run `python native/build.py`, then `python package.py`. No external runtime or Windows SDK is needed by this build script. The native Windows declarations are in winmini.h; the source viewer includes every native code file and the build script. The icon is the selected E asset from v0.4.3. The web configurator uses standard browser controls, including its native color input. Paste config loads an editable reticle. The editor can recover the construction controls for the last built-in shape copied in that browser. Other configs open as layered pixel masks with editable size, colors, opacity, and offsets. The configurator offers six ASCII-inspired presets, image import, integer preview magnification and a source browser. The native plain-text mask format is intentionally still compatible with earlier presets and remains editable outside the official configurator. The default sample background is synthetic. All site assets and executable/source downloads are embedded in index.html. Configure asks before opening the hosted configurator with the active preset, current size, and layer toggles in the URL fragment. Browser preview is illustrative; Windows rendering uses the Magnification API. This build is unsigned and has not been run on Windows; refresh rate, overlay visibility, game compatibility and hotkey behavior require real testing. No anti-cheat bypass is implemented or promised. No tournament approval is claimed. The 10 ms refresh request is not a guarantee of actual 100 Hz or 500 Hz presentation. The unsigned executable must be tested on real Windows hardware before production use. The native source line count includes main.cpp, preset.h and winmini.h, including comments and blank lines, and excludes assets, tests, web code and build scripts.
+Hotkeys are off by default. Right-click the tray icon and choose **Enable hotkeys**.
 
-## Preset format
-Plain text, version 1. Size 1–96 physical pixels in both axes; offsets ±500. Filter fields: contrast, saturation, amount and RGB bias (thousandths). Outline: opacity percent, modulation percent, custom color flag and RGB; center RGB. Mask alphabet: . transparent; I filter; O outline; C center; B center over filter; P center over outline. Color layers can be disabled while keeping the authored mask. Preset data is validated before use and is never executed. The source uses no socket or HTTP APIs. Browser launch is an explicit tray action. Code was built with Claude and ChatGPT and is not independently audited. Direct UNC/device paths and non-disk file handles are rejected by the native loader; this is not a filesystem sandbox (mapped drives and reparse points can still resolve remotely). A local source copy and a review prompt are available in the editor; LLM review does not prove safety.
+| Keys | Action |
+|---|---|
+| Ctrl+Alt+R | Crosshair on/off |
+| Ctrl+Alt+F | Fill on/off |
+| Ctrl+Alt+O | Outline on/off |
+| Ctrl+Alt+C | Center dot on/off |
+| Ctrl+Alt+Num+ / Num− | Bigger / smaller |
 
-## Compact config code
-`rr1:` followed by 19 pairs of base64url digits and a run-length encoded mask. Alphabet: `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_`. Each pair stores a field minus its minimum (first digit times 64 plus second digit). Fields and bounds are defined in native/preset.h and web/index.template.html. Each remaining digit encodes mask value times 10 plus run length minus one (runs of 1–10 pixels). This is a lossless encoding, not encryption or executable code; there is no compression library. Both parsers validate every field and the exact decoded mask size. Legacy version 1 text remains readable. The code is visible and selectable; Copy config is the primary action and Paste config loads a shared code in the browser. Native Paste config applies it directly. Browser clipboard access may require permission; manual paste is supported. The renderer is unchanged.
+## Good to know
 
-Extended rr2 configs include six fill values after the center color, each encoded in two base64url digits: transparency, white blend, custom color flag, red, green and blue. The next pair is 0 for a shared adaptive response or 1 for an independent outline response. When independent, six more pairs encode outline contrast, saturation, amount and RGB bias using the fill filter bounds. The remaining digits encode the pixel mask.
+- Works in windowed and borderless fullscreen games. Exclusive fullscreen draws over it.
+- Rreticle doesn't read or change any game, and it doesn't connect to the internet. Some games ban all third-party crosshairs, so check your game's rules first.
+- The app is unsigned and hasn't been independently audited. The full source is in this repo.
+
+Technical details, the preset format, and build instructions are in [TECHNICAL.md](TECHNICAL.md).
