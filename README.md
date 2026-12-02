@@ -10,7 +10,7 @@ An adaptive crosshair overlay designed to maximize visibility and minimize visua
 
 That's it. To change the crosshair, design one at [rreticle.github.io](https://rreticle.github.io), click **Copy config**, then double-click the tray icon (or right-click it and choose **Paste config**).
 
-To close Rreticle, right-click the tray icon and choose **Exit**.
+Click the tray icon to show or hide the crosshair. To close Rreticle, right-click the tray icon and choose **Exit**.
 
 ## Hotkeys
 
