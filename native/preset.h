@@ -199,7 +199,8 @@ inline void matrix(const Preset& c, float (&m)[5][5], int layer) {
     const int fillFilter[]={c.contrast,c.saturation,c.amount,c.bias[0],c.bias[1],c.bias[2]};
     const int* f=(layer==1&&c.separateOutline)?c.outlineFilter:(layer==2&&!c.centerLinked)?c.centerFilter:fillFilter;
     float k=f[0]/1000.f, s=f[1]/1000.f, a=f[2]/1000.f;
-    float mod=(layer==1?c.modulation:layer==2?c.centerWhite:c.fill[1])/100.f;
+    // White blend is retired: stored values are kept for compatibility but never change the colors.
+    const float mod=0;
     for (int i=0;i<3;++i) for (int j=0;j<3;++j)
         m[i][j]=(-k*(lum[i]*(1-s)+(i==j?s:0))*a+(i==j?1-a:0))*(1-mod);
     for (int j=0;j<3;++j) m[4][j]=((1+k)*.5f+f[3+j]/1000.f)*a*(1-mod)+mod;
