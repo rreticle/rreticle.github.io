@@ -45,12 +45,20 @@ jobs:
                       shape('Custom')
                       assert not page.locator('#customGrid').is_visible() and code()==before,name
                   shape('Cross')
+                  view=page.locator('#pixelViewport')
+                  def grid_dimensions():
+                      return view.evaluate('(v)=>[v.clientWidth,v.clientHeight,v.scrollWidth,v.scrollHeight]')
+                  frame=grid_dimensions()
+                  assert 0<frame[0]<=264 and 0<frame[1]<=264 and frame[2:]==[768,768]
+                  assert page.locator('#zoom').input_value()=='1'
+                  assert page.locator('[data-shape="Cross"]').evaluate("(b)=>getComputedStyle(b).backgroundColor")=='rgb(59, 199, 172)'
                   page.locator('#length').fill('30')
                   page.locator('#length').press('Tab')
                   before=code()
                   shape('Custom')
                   assert code()==before
-                  assert page.locator('#customGrid button').count()>=3600
+                  assert grid_dimensions()==frame
+                  assert page.locator('#customGrid button').count()==96*96
                   cell=page.locator('#customGrid button[data-x="2"][data-y="2"]')
                   cell.click()
                   assert code()!=before
