@@ -78,7 +78,7 @@ kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;backgro
 .intro-after{margin:14px auto 0;text-align:center;font-size:14px;line-height:1.5;color:var(--muted)}
 .workflow-strip{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:37px;margin:0 0 10px;color:var(--muted);font-size:12px;line-height:1.6}
 .workspace-title{font-size:18px;font-weight:650;letter-spacing:-.55px;color:var(--fg)}
-.workbench{display:grid;grid-template-columns:minmax(0,1fr) 372px;align-items:stretch;gap:0;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--sub);box-shadow:0 3px 12px #00000008;overflow:hidden}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) 384px;align-items:stretch;gap:0;min-width:0;border:1px solid var(--line);border-radius:6px;background:var(--sub);box-shadow:0 3px 12px #00000008;overflow:hidden}
 .workbench>div{min-width:0}
 .panel{min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--sub);overflow:hidden}
 .workbench .panel{border:0;border-radius:0}
@@ -181,23 +181,23 @@ kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;backgro
 [data-layer=center]{--layer:var(--layer-center)}
 .layer-section{margin-top:11px;padding-top:11px}
 .layer-tabs{position:relative;z-index:1;display:flex;align-items:flex-end;gap:0;margin-bottom:-1px;padding:0 12px}
-.layer-tab{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0;height:36px;padding:0 7px 0 3px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;color:var(--muted)}
+.layer-tab{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0;height:36px;padding:0 7px 0 6px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;color:var(--muted)}
 .layer-tab:not(.is-active):hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .layer-tab:not(.is-active)+.layer-tab:not(.is-active)::before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:1px;background:var(--line)}
 .layer-tab.is-active{border-color:var(--line);background:var(--sub);box-shadow:inset 0 2px 0 var(--layer);color:var(--fg)}
 .layer-tab.is-active::before,.layer-tab.is-active::after{content:"";position:absolute;bottom:0;width:6px;height:6px;border:0 solid var(--line);pointer-events:none}
 .layer-tab.is-active::before{left:-6px;border-right-width:1px;border-bottom-width:1px;border-bottom-right-radius:6px;box-shadow:3px 3px 0 3px var(--sub)}
 .layer-tab.is-active::after{right:-6px;border-left-width:1px;border-bottom-width:1px;border-bottom-left-radius:6px;box-shadow:-3px 3px 0 3px var(--sub)}
-.layer-tab button[role=tab]{display:flex;align-items:center;flex:1;gap:5px;min-width:0;height:100%;padding:0 4px 0 3px;border:0;border-radius:0;background:transparent;color:inherit;font-size:12px;font-weight:650;text-align:left;white-space:nowrap;overflow:hidden}
+.layer-tab button[role=tab]{display:flex;align-items:center;flex:1;gap:6px;min-width:0;height:100%;padding:0 8px 0 3px;border:0;border-radius:0;background:transparent;color:inherit;font-size:12px;font-weight:650;text-align:left;white-space:nowrap;overflow:hidden}
 .layer-tab button[role=tab] span{overflow:hidden;text-overflow:ellipsis}
 .layer-tab:has(input:disabled){opacity:.45}
 .layer-tab:has(input:disabled) .layer-check{cursor:not-allowed}
 .layer-icon{flex:0 0 16px;width:16px;height:16px;color:var(--layer)}
 .layer-icon .off-slash{display:none}
 .layer-tab:has(.layer-check input:not(:checked)) .layer-icon{color:var(--muted);opacity:.6}
-.layer-check{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 18px;width:18px;height:18px;border:1.5px solid var(--muted);border-radius:4px;background:transparent;color:transparent;cursor:pointer}
+.layer-check{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;height:16px;border:1.5px solid var(--muted);border-radius:4px;background:transparent;color:transparent;cursor:pointer}
 .layer-check input,.icon-toggle input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
-.layer-check svg{width:13px;height:13px}
+.layer-check svg{width:12px;height:12px}
 .layer-check:has(input:checked){border-color:var(--state);background:var(--state-soft);color:var(--state-ink)}
 .layer-check:hover{border-color:var(--state)}
 .layer-check:has(input:focus-visible){outline:2px solid var(--primary);outline-offset:2px}
@@ -323,9 +323,9 @@ textarea.code{display:block;width:100%;min-height:360px;padding:12px;border:0;bo
  #desktopCustomSlot .pixel-viewport{grid-row:2/7}
 }
 @media (min-width:801px) and (max-width:1050px){
- .workbench{grid-template-columns:minmax(0,1fr) 345px}
- .layer-tab{padding:0 5px 0 2px}
- .layer-tab button[role=tab]{gap:4px;font-size:11.5px}
+ .workbench{grid-template-columns:minmax(0,1fr) 362px}
+ .layer-tab{padding:0 6px 0 4px}
+ .layer-tab button[role=tab]{gap:5px;padding-right:7px;font-size:11.5px}
  #desktopCustomSlot .custom-editor{grid-template-columns:minmax(0,1fr);gap:8px}
  #desktopCustomSlot .custom-grid-head,#desktopCustomSlot .mirror-tools,#desktopCustomSlot .pattern-tools,#desktopCustomSlot .fine,#desktopCustomSlot .pixel-viewport{grid-column:1;grid-row:auto}
  #desktopCustomSlot .custom-grid-head{justify-content:space-between}
@@ -348,6 +348,8 @@ textarea.code{display:block;width:100%;min-height:360px;padding:12px;border:0;bo
  .previewtools{gap:6px}
  .panelhead{padding:0 12px}
  .settings{padding:12px}
+ .layer-tab{padding:0 7px 0 4px}
+ .layer-tab button[role=tab]{gap:5px;padding-right:7px}
  .config-actions #copyPreset,.config-actions #pasteConfig{min-height:43px}
  .shape-buttons button{min-height:43px}
  .row{min-height:34px}
