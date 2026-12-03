@@ -100,7 +100,7 @@ static void restore() {
         enabled=on!=0;
     int z=0; n=4;
     if (!RegQueryValueExW(key,L"Resize",0,&type,(BYTE*)&z,&n) && type==4 && n==4 &&
-        z>=-94 && z<=94 && active.w+z>=1 && active.h+z>=1 && active.w+z<=Limit && active.h+z<=Limit) resize=z;
+        z>=-(Limit-2) && z<=Limit-2 && active.w+z>=1 && active.h+z>=1 && active.w+z<=Limit && active.h+z<=Limit) resize=z;
     RegCloseKey(key);
 }
 static bool inRegion(int pixel,int kind) {
