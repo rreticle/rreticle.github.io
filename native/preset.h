@@ -6,7 +6,7 @@ struct Preset {
     int opacity, modulation, customOutline, outline[3], center[3]; // customOutline: 0 filter, 1 color, 2 glass (rr4)
     int separateOutline,outlineFilter[6];
     int fill[6]; // transparency, white blend, mode (0 filter, 1 color, 2 glass in rr4), red, green, blue
-    // Center dot (rr3): 0 color / 1 filter, transparency, white blend,
+    // Center dot (rr3): 0 color / 1 filter / 2 glass (rr4), transparency, white blend,
     // placement (0 top, 1 stacked filter, 2 bottom), linked filter, and filter values.
     int centerMode, centerTransparency, centerWhite, centerStack, centerLinked, centerFilter[6];
     // rr4, for the fill, outline and center filters: tint red, green, blue (255 leaves a channel as is)
@@ -92,7 +92,7 @@ inline bool parseConfig(const char* text,unsigned n,Preset& c) {
     }
     if(text[2]>='3'){
         // mode, transparency, white blend, stack, linked; then the filter when unlinked.
-        constexpr int maximum[]={1,90,100,2,1};
+        const int maximum[]={text[2]=='4'?2:1,90,100,2,1};
         int* values[]={&c.centerMode,&c.centerTransparency,&c.centerWhite,&c.centerStack,&c.centerLinked};
         if(pos+10>n)return false;
         for(int i=0;i<5;++i){
@@ -176,7 +176,7 @@ inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
         int v=fields[i]-lo[i];if(v<0||v>4095||(i==12&&v>2))return 0;
         out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];
     }
-    bool rr4=c.fill[2]==2||c.customOutline==2;
+    bool rr4=c.fill[2]==2||c.customOutline==2||c.centerMode==2;
     for(auto& f:c.extra)rr4|=f[0]!=255||f[1]!=255||f[2]!=255||f[3]!=0;
     bool center=rr4||c.centerMode||c.centerTransparency||c.centerWhite||c.centerStack||!c.centerLinked;
     bool extended=c.separateOutline!=0||center;
@@ -193,7 +193,7 @@ inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
     }
     if(center){
         const int values[]={c.centerMode,c.centerTransparency,c.centerWhite,c.centerStack,c.centerLinked};
-        constexpr int maximum[]={1,90,100,2,1};
+        const int maximum[]={rr4?2:1,90,100,2,1};
         if(cap<n+10+(c.centerLinked?0:12))return 0;
         for(int i=0;i<5;++i){if(values[i]<0||values[i]>maximum[i])return 0;out[n++]=alphabet[values[i]/64];out[n++]=alphabet[values[i]%64];}
         if(!c.centerLinked)for(int i=0;i<6;++i){
@@ -234,9 +234,9 @@ inline void hueTurn(int degrees,float (&h)[3][3]) {
         h[i][0]=red; h[i][2]=blue; h[i][1]=-(lum[0]*red+lum[2]*blue)/lum[1];
     }
 }
-// Glass (mode 2 for the fill or outline). Kind 0 is the clear fill with a faint sapphire tint; kinds 1, 2
-// and 3 are outline pixels whose edge faces up or left (catching light), down or right (in shade), or
-// along the other diagonal.
+// Glass (mode 2 for the fill, outline or center dot). Kind 0 is the clear fill with a faint sapphire tint;
+// kinds 1, 2 and 3 are outline or center dot pixels whose edge faces up or left (catching light), down or
+// right (in shade), or along the other diagonal.
 inline void glassMatrix(float (&m)[5][5],int kind) {
     const float gain[4][3]={{.96f,.99f,1.05f},{.58f,.58f,.58f},{.5f,.5f,.5f},{.8f,.8f,.8f}};
     const float lift[4][3]={{.02f,.02f,.02f},{.41f,.42f,.45f},{-.01f,0,.03f},{.11f,.12f,.15f}};
@@ -244,10 +244,11 @@ inline void glassMatrix(float (&m)[5][5],int kind) {
     for (int j=0;j<3;++j) { m[j][j]=gain[kind][j]; m[4][j]=lift[kind][j]; }
     m[3][3]=m[4][4]=1;
 }
-// A glass outline pixel shows the scene just past the shape's edge, as a mirror on that edge would. The
-// nearest empty pixel within 3 px (outside the grid counts as empty) gives the edge's outward direction
-// and distance r; that direction's window samples the scene 1 px (r = 1) or 3 px (r > 1) further out.
-// grid: nonzero for every reticle pixel. Returns direction * 2 + (r > 1), 0-15.
+// A glass outline or center dot pixel shows the scene just past the shape's edge, as a mirror on that edge
+// would. The nearest empty pixel within 3 px (outside the grid counts as empty) gives the edge's outward
+// direction and distance r; that direction's window samples the scene 1 px (r = 1) or 3 px (r > 1) further
+// out. grid: nonzero for every reticle pixel (outline) or every center dot pixel (center dot).
+// Returns direction * 2 + (r > 1), 0-15.
 constexpr int GlassDirections[8][2]={{-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}};
 constexpr int GlassKind[8]={1,1,3,1,2,3,2,2};
 inline int glassRim(const unsigned char* grid,int w,int h,int x,int y) {
@@ -264,7 +265,7 @@ inline int glassRim(const unsigned char* grid,int w,int h,int x,int y) {
 }
 // Layer: 0 fill, 1 outline, 2 center dot.
 inline void matrix(const Preset& c, float (&m)[5][5], int layer) {
-    if ((layer==0&&c.fill[2]==2)||(layer==1&&c.customOutline==2)) { glassMatrix(m,layer==0?0:3); return; }
+    if ((layer==0&&c.fill[2]==2)||(layer==1&&c.customOutline==2)||(layer==2&&c.centerMode==2)) { glassMatrix(m,layer==0?0:3); return; }
     for (auto& row:m) for (float& v:row) v=0;
     const float lum[3]={.2126f,.7152f,.0722f};
     const int fillFilter[]={c.contrast,c.saturation,c.amount,c.bias[0],c.bias[1],c.bias[2]};
