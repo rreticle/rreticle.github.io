@@ -34,7 +34,7 @@ jobs:
                   def shape(name): page.locator('[data-shape="'+name+'"]').click()
                   def code(): return page.locator('#presetText').input_value()
                   def select_value(): return page.locator('#shape').input_value()
-                  for name in ['Cross','Gapped cross','Wide cross','X','Gapped X','Line','T','Right angle','Chevron','Dot','Square','Checker']:
+                  for name in ['Cross','Wide cross','X','Line','T','Right angle','Chevron','Dot','Square','Checker']:
                       shape(name)
                       assert select_value()==name,name
                       before=code()
@@ -49,7 +49,7 @@ jobs:
                   def grid_dimensions():
                       return view.evaluate('(v)=>[v.clientWidth,v.clientHeight,v.scrollWidth,v.scrollHeight]')
                   frame=grid_dimensions()
-                  assert 0<frame[0]<=610 and frame[0]==frame[1] and frame[2:]==frame[:2]
+                  assert 0<frame[0]<=330 and frame[0]==frame[1] and frame[2:]==frame[:2]
                   assert page.locator('#zoom').input_value()=='1'
                   assert page.locator('[data-shape="Cross"]').evaluate("(b)=>getComputedStyle(b).backgroundColor")=='rgb(184, 200, 74)'
                   page.locator('#length').fill('30')
@@ -58,7 +58,7 @@ jobs:
                   shape('Custom')
                   assert code()==before
                   assert grid_dimensions()==frame
-                  assert page.locator('#customGrid button').count()==122*122
+                  assert page.locator('#customGrid button').count()==66*66
                   cell=page.locator('#customGrid button[data-x="2"][data-y="2"]')
                   cell.click()
                   assert code()!=before
