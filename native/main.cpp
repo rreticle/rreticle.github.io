@@ -26,10 +26,11 @@ static unsigned char visible[Limit*Limit];
 static char saved[MaxText], incoming[MaxText];
 static unsigned savedSize;
 static RECT source;
-struct Layer { HWND host, mag; COLORREF color; };
+// dx, dy: where the window samples the screen, relative to where it sits (glass outline windows only).
+struct Layer { HWND host, mag; COLORREF color; int dx, dy; };
 // Fill, outline, center dot, center stacked on fill, center stacked on outline;
-// then up to MaxBands windows each for a holographic fill and outline.
-static Layer layers[5+2*MaxBands];
+// then the 16 windows of a glass outline (8 edge directions, near and far).
+static Layer layers[5+16];
 static NOTIFYICONDATAW tray;
 
 static void error(const wchar_t* message) {
@@ -148,7 +149,7 @@ static void stop() {
 static bool refresh() {
     bool ok=true;
     for (auto& l:layers) if (l.mag) {
-        ok=MagSetWindowSource(l.mag,source)&&ok;
+        ok=MagSetWindowSource(l.mag,RECT{source.left+l.dx,source.top+l.dy,source.right+l.dx,source.bottom+l.dy})&&ok;
         ok=InvalidateRect(l.mag,0,FALSE)&&ok;
     }
     return ok;
@@ -195,21 +196,22 @@ static bool render() {
         if (!kinds[i+1]) continue;
         const int* rgb=i==0?active.fill+3:i==1?active.outline:active.center;
         const BYTE alpha=(BYTE)(((i==0?100-active.fill[0]:i==1?active.opacity:100-active.centerTransparency)*255+50)/100);
-        const bool filtered=(i==0 && !active.fill[2]) || (i==1 && !active.customOutline) || (i>=2 && active.centerMode==1);
+        const bool filtered=(i==0 && active.fill[2]!=1) || (i==1 && active.customOutline!=1) || (i>=2 && active.centerMode==1);
         MAGCOLOREFFECT effect;
-        if (filtered && i<2 && active.holo[i][0]) {
-            // Holographic: one window per color band, each with the layer's filter and that band's tint.
-            unsigned char member[Limit*Limit]; signed char band[Limit*Limit];
-            for (int p=0;p<width*height;++p) member[p]=inRegion(visible[p],i+1);
-            const int bands=holoBands(member,width,height,active.holo[i],band);
-            for (int b=0;b<bands;++b) {
+        if (i==1 && active.customOutline==2) {
+            // Glass outline: one window per edge direction and mirror distance, each sampling the scene past its edge.
+            signed char rim[Limit*Limit];
+            for (int p=0;p<width*height;++p) rim[p]=inRegion(visible[p],2)?(signed char)glassRim(visible,width,height,p%width,p/width):-1;
+            for (int k=0;k<16;++k) {
                 bool used=false;
-                for (int p=0;p<width*height;++p) used|=band[p]==b;
+                for (int p=0;p<width*height;++p) used|=rim[p]==k;
                 if (!used) continue;
-                HRGN shape=region([&](int p){return band[p]==b;});
+                HRGN shape=region([&](int p){return rim[p]==k;});
                 if (!shape) goto fail;
-                matrix(active,effect.v,i,HoloPalettes[active.holo[i][0]-1].tint[b]);
-                if (!makeLayer(layers[5+i*MaxBands+b],x,y,alpha,shape,&effect,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
+                glassMatrix(effect.v,GlassKind[k/2]);
+                Layer& l=layers[5+k];
+                l.dx=GlassDirections[k/2][0]*(k%2?3:1); l.dy=GlassDirections[k/2][1]*(k%2?3:1);
+                if (!makeLayer(l,x,y,alpha,shape,&effect,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
             }
             continue;
         }
@@ -222,16 +224,16 @@ static bool render() {
         if (!makeLayer(layers[i],x,y,alpha,shape,filtered?&effect:0,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
     }
     {
-        HWND exclude[5+2*MaxBands]; int n=0;
+        HWND exclude[5+16]; int n=0;
         for (auto& l:layers) if (l.host) exclude[n++]=l.host;
         for (auto& l:layers) if (l.mag && !MagSetWindowFilterList(l.mag,MW_FILTERMODE_EXCLUDE,n,exclude)) goto fail;
     }
     if (!refresh()) goto fail;
     for (int i=0;i<5;++i) {
-        // Raise the center first in bottom mode, then fill and outline above it, each with its bands.
+        // Raise the center first in bottom mode, then fill and outline above it (with any glass windows).
         const int index=active.centerStack==2 && i<3?(i+2)%3:i;
-        for (int b=-1;b<(index<2?MaxBands:0);++b) {
-            HWND host=layers[b<0?index:5+index*MaxBands+b].host;
+        for (int b=-1;b<(index==1?16:0);++b) {
+            HWND host=layers[b<0?index:5+b].host;
             if(host && !SetWindowPos(host,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW)) goto fail;
         }
     }
