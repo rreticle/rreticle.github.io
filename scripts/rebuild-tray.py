@@ -14,15 +14,15 @@ def run(*args, cwd=root):
 
 with tempfile.TemporaryDirectory() as tmp:
     tmp = pathlib.Path(tmp)
-    # Browser-generated configs must decode identically in the native parser, and
-    # holographic layers must get the same color band on every pixel.
+    # Browser-generated configs must decode identically in the native parser, glass
+    # outlines must get the same window on every pixel, and filters the same matrix.
     pairs = []
     for text in sorted(tests.glob('generated_*.rreticle')):
         code = text.with_suffix('.code')
         if code.exists():
             pairs += [text, code]
     for name, args in [('config_test', pairs), ('center_test', []), ('preset_test', sorted(tests.glob('generated_*.rreticle'))),
-                       ('holo_test', [tests / 'holo_cases.txt'])]:
+                       ('glass_test', [tests / 'glass_cases.txt'])]:
         run('clang++', '-std=c++17', '-O1', tests / f'{name}.cpp', '-o', tmp / name)
         run(tmp / name, *args, cwd=tests)
     if pairs:
