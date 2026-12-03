@@ -74,12 +74,12 @@ button,select,input[type=number],input[type=text]{min-height:30px;border:1px sol
 </style><style>
 /* Color system, from the rrthrr palette and the app icon.
    Violet is for actions (download, copy config, step numbers, links, focus). Hops marks state: whatever is
-   selected or switched on, and every slider. Layer hues only label layers: fill seafoam, outline rose,
+   selected or switched on, and every slider. Layer hues only label layers: fill green, outline rose,
    center dot amber. Red, green, and blue only mean color channels. Backgrounds and text keep the original neutrals. */
 :root{--line-strong:#b9bcc8;
  --primary:#7d55c0;--primary-hover:#6e47b0;--primary-ink:#6b45ae;--on-primary-c:#fff;
  --state:#6e7a1f;--state-ink:#5d7329;--state-soft:#eef1da;
- --layer-fill:#3f9a74;--layer-outline:#c24f7e;--layer-center:#b46d06;
+ --layer-fill:#2f9e5f;--layer-outline:#c24f7e;--layer-center:#b46d06;
  --channel-r:#e54059;--channel-g:#3cb043;--channel-b:#0476dd;
  --green:var(--state);--greenhover:var(--state-ink);--blue:var(--primary-ink);--focus:var(--primary);--on-primary:var(--on-primary-c);--brand-violet:var(--primary);
  --turquoise:var(--state);--orange-accent:var(--state);--selection:var(--state);--selection-strong:var(--state);
@@ -87,7 +87,7 @@ button,select,input[type=number],input[type=text]{min-height:30px;border:1px sol
 @media(prefers-color-scheme:dark){:root{--line-strong:#4a4e5c;
  --primary:#a67dd5;--primary-hover:#b591df;--primary-ink:#bfa0e6;--on-primary-c:#1e2026;
  --state:#929c2c;--state-ink:#bac66a;--state-soft:#313427;
- --layer-fill:#95ccb5;--layer-outline:#e07aa0;--layer-center:#f8ac3d}}
+ --layer-fill:#7fd3a0;--layer-outline:#e07aa0;--layer-center:#f8ac3d}}
 [data-layer=fill]{--layer:var(--layer-fill)}
 [data-layer=outline]{--layer:var(--layer-outline)}
 [data-layer=center]{--layer:var(--layer-center)}
