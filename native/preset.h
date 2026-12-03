@@ -9,6 +9,8 @@ struct Preset {
     // Center dot (rr3): 0 color / 1 filter, transparency, white blend,
     // placement (0 top, 1 stacked filter, 2 bottom), linked filter, and filter values.
     int centerMode, centerTransparency, centerWhite, centerStack, centerLinked, centerFilter[6];
+    // Holographic fill and outline (rr4): palette (0 off, 1-5), turbulence 0-100, seed 0-4095.
+    int holo[2][3];
     unsigned char mask[Limit * Limit]; // 0 empty, 1 filter, 2 outline, 3 color, 4 color over fill, 5 color over outline
 };
 struct Reader {
@@ -44,9 +46,10 @@ inline int digit(char c) {
 inline void resetCenter(Preset& c) {
     c.centerMode=0;c.centerTransparency=0;c.centerWhite=0;c.centerStack=0;c.centerLinked=1;
     for(int& v:c.centerFilter)v=0;
+    for(auto& layer:c.holo)for(int& v:layer)v=0;
 }
 inline bool parseConfig(const char* text,unsigned n,Preset& c) {
-    if(n<43 || n>MaxText || text[0]!='r'||text[1]!='r'||text[2]<'1'||text[2]>'3'||text[3]!=':') return false;
+    if(n<43 || n>MaxText || text[0]!='r'||text[1]!='r'||text[2]<'1'||text[2]>'4'||text[3]!=':') return false;
     int* fields[]={&c.w,&c.h,&c.x,&c.y,&c.contrast,&c.saturation,&c.amount,
         &c.bias[0],&c.bias[1],&c.bias[2],&c.opacity,&c.modulation,&c.customOutline,
         &c.outline[0],&c.outline[1],&c.outline[2],&c.center[0],&c.center[1],&c.center[2]};
@@ -83,7 +86,7 @@ inline bool parseConfig(const char* text,unsigned n,Preset& c) {
             }
         }
     }
-    if(text[2]=='3'){
+    if(text[2]>='3'){
         // mode, transparency, white blend, stack, linked; then the filter when unlinked.
         constexpr int maximum[]={1,90,100,2,1};
         int* values[]={&c.centerMode,&c.centerTransparency,&c.centerWhite,&c.centerStack,&c.centerLinked};
@@ -103,6 +106,16 @@ inline bool parseConfig(const char* text,unsigned n,Preset& c) {
             }
         }
     }
+    if(text[2]=='4'){
+        // Fill, then outline: palette, turbulence, seed.
+        constexpr int maximum[]={5,100,4095};
+        if(pos+12>n)return false;
+        for(int i=0;i<6;++i){
+            int a=digit(text[pos++]),b=digit(text[pos++]);
+            if(a<0||b<0||64*a+b>maximum[i%3])return false;
+            c.holo[i/3][i%3]=64*a+b;
+        }
+    }
     int used=0,total=c.w*c.h; bool any=false;
     while(pos<n) {
         int d=digit(text[pos++]);
@@ -114,7 +127,7 @@ inline bool parseConfig(const char* text,unsigned n,Preset& c) {
 }
 inline bool parsePreset(const char* text, unsigned n, Preset& c) {
     if (!n || n > MaxText) return false;
-    if(n>=4 && text[0]=='r' && text[1]=='r' && text[2]>='1' && text[2]<='3' && text[3]==':') return parseConfig(text,n,c);
+    if(n>=4 && text[0]=='r' && text[1]=='r' && text[2]>='1' && text[2]<='4' && text[3]==':') return parseConfig(text,n,c);
     for(int& v:c.fill)v=0;
     c.separateOutline=0;for(int& v:c.outlineFilter)v=0;
     resetCenter(c);
@@ -160,12 +173,13 @@ inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
         int v=fields[i]-lo[i];if(v<0||v>4095)return 0;
         out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];
     }
-    bool center=c.centerMode||c.centerTransparency||c.centerWhite||c.centerStack||!c.centerLinked;
+    bool holo=c.holo[0][0]||c.holo[1][0];
+    bool center=holo||c.centerMode||c.centerTransparency||c.centerWhite||c.centerStack||!c.centerLinked;
     bool extended=c.separateOutline!=0||center;
     for(int v:c.fill)extended|=v!=0;
     if(extended){
         if(cap<n+14+(c.separateOutline?12:0))return 0;
-        out[2]=center?'3':'2';
+        out[2]=holo?'4':center?'3':'2';
         for(int v:c.fill){if(v<0||v>255)return 0;out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];}
         out[n++]='A';out[n++]=alphabet[c.separateOutline?1:0];
         if(c.separateOutline)for(int i=0;i<6;++i){
@@ -183,6 +197,11 @@ inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
             out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];
         }
     }
+    if(holo){
+        constexpr int maximum[]={5,100,4095};
+        if(cap<n+12)return 0;
+        for(int i=0;i<6;++i){int v=c.holo[i/3][i%3];if(v<0||v>maximum[i%3])return 0;out[n++]=alphabet[v/64];out[n++]=alphabet[v%64];}
+    }
     bool any=false;int total=c.w*c.h;
     for(int i=0;i<total;) {
         int v=c.mask[i],run=1;if(v>5||n>=cap)return 0;
@@ -192,8 +211,8 @@ inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
     }
     return any?n:0;
 }
-// Layer: 0 fill, 1 outline, 2 center dot.
-inline void matrix(const Preset& c, float (&m)[5][5], int layer) {
+// Layer: 0 fill, 1 outline, 2 center dot. A holographic band passes its own tint in place of the RGB bias.
+inline void matrix(const Preset& c, float (&m)[5][5], int layer, const int* tint=nullptr) {
     for (auto& row:m) for (float& v:row) v=0;
     const float lum[3]={.2126f,.7152f,.0722f};
     const int fillFilter[]={c.contrast,c.saturation,c.amount,c.bias[0],c.bias[1],c.bias[2]};
@@ -202,9 +221,93 @@ inline void matrix(const Preset& c, float (&m)[5][5], int layer) {
     // White blend values are still parsed for compatibility, but they no longer change the colors.
     for (int i=0;i<3;++i) for (int j=0;j<3;++j)
         m[i][j]=-k*(lum[i]*(1-s)+(i==j?s:0))*a+(i==j?1-a:0);
-    for (int j=0;j<3;++j) m[4][j]=((1+k)*.5f+f[3+j]/1000.f)*a;
+    const int* bias=tint?tint:f+3;
+    for (int j=0;j<3;++j) m[4][j]=((1+k)*.5f+bias[j]/1000.f)*a;
     m[3][3]=m[4][4]=1;
 }
+// Holographic layers (rr4). The fill or outline is split into color bands, one overlay window per band,
+// each using the layer's filter with its own tint. A tint is the band's color minus mid gray, so over a
+// mid-gray background the band shows exactly that color. Integer math only: the designer runs a
+// line-for-line port, so both give every pixel the same band.
+constexpr int MaxBands = 8;
+struct HoloPalette { int pattern, bands, tint[MaxBands][3]; };
+// Pattern: 0 diagonal sweep, 1 bottom to top, 2 center to tips, 3 around the center, 4 left to right.
+constexpr HoloPalette HoloPalettes[5] = {
+    {0,6,{{351,151,-265},{308,-45,10},{190,-167,159},{-96,-104,300},{-269,33,273},{-324,202,139}}}, // Iridescent
+    {1,5,{{-178,331,14},{-280,241,151},{-100,49,276},{69,-143,269},{288,-190,25}}}, // Aurora
+    {2,5,{{41,-390,190},{182,-335,135},{316,-245,61},{410,-100,41},{441,347,-202}}}, // Plasma
+    {3,8,{{386,-218,-265},{422,190,-253},{147,292,-190},{-253,253,2},{-292,214,351},{-225,-33,375},{14,-155,359},{233,-182,206}}}, // Diffraction
+    {4,7,{{378,-249,-273},{441,41,-304},{425,324,-265},{-218,253,-124},{-273,57,378},{-210,-210,316},{41,-218,316}}}, // Refraction
+};
+inline unsigned holoHash(unsigned x, unsigned y, unsigned s) {
+    unsigned v = x*374761393u + y*668265263u + s*2246822519u;
+    v = (v ^ (v >> 13)) * 1274126177u;
+    return (v ^ (v >> 16)) & 0xffff;
+}
+// Smoothed value noise; coordinates in 16.16 fixed point, result 0-65535.
+inline unsigned holoNoise(unsigned px, unsigned py, unsigned s) {
+    typedef unsigned long long u64;
+    const unsigned ix = px >> 16, iy = py >> 16, fx = px & 0xffff, fy = py & 0xffff;
+    const u64 sx = ((u64)((fx*fx) >> 16) * (196608 - 2*fx)) >> 16, sy = ((u64)((fy*fy) >> 16) * (196608 - 2*fy)) >> 16;
+    const u64 top = ((u64)holoHash(ix,iy,s)*(65536-sx) + (u64)holoHash(ix+1,iy,s)*sx) >> 16;
+    const u64 bottom = ((u64)holoHash(ix,iy+1,s)*(65536-sx) + (u64)holoHash(ix+1,iy+1,s)*sx) >> 16;
+    return (unsigned)((top*(65536-sy) + bottom*sy) >> 16);
+}
+inline unsigned holoFbm(unsigned px, unsigned py, unsigned s) {
+    return (holoNoise(px,py,s)*42598u + holoNoise(2*px+340787, 2*py+85197, s+7)*22938u) >> 16;
+}
+// Turbulence field: noise sampled through two other noise fields (domain warping), features about 9 px.
+inline unsigned holoWarp(int x, int y, int seed) {
+    const unsigned px = x*65536u/9, py = y*65536u/9, s = seed*16u;
+    const unsigned qx = holoFbm(px,py,s), qy = holoFbm(px+340787,py+85197,s+1);
+    return holoFbm(px+3*qx, py+3*qy, s+2);
+}
+inline int holoSqrt(int n) {
+    int r = 0, b = 1 << 30;
+    while (b > n) b >>= 2;
+    while (b) { if (n >= r+b) { n -= r+b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+    return r;
+}
+// Position around the center, 0-65535 for a full turn counterclockwise from the right (a diamond angle).
+inline int holoTurn(int dx, int dy) {
+    if (!dx && !dy) return 0;
+    if (dy >= 0) return dx > 0 ? dy*16384/(dx+dy) : 16384 + (-dx)*16384/(dy-dx);
+    return dx < 0 ? 32768 + (-dy)*16384/(-dx-dy) : 49152 + dx*16384/(dx-dy);
+}
+// member: nonzero where the pixel belongs to the layer. band: receives each pixel's band, or -1.
+// holo: palette 1-5, turbulence, seed. Returns the number of bands.
+inline int holoBands(const unsigned char* member, int w, int h, const int* holo, signed char* band) {
+    const HoloPalette& p = HoloPalettes[holo[0]-1];
+    const int n = p.bands, cx = w/2, cy = h/2;
+    int raw[Limit*Limit], lo = 1 << 30, hi = -(1 << 30), span = 1;
+    for (int i = 0; i < w*h; ++i) {
+        band[i] = -1;
+        if (!member[i]) continue;
+        const int dx = i%w - cx, dy = cy - i/w;
+        const int v = p.pattern==0 ? dx+dy : p.pattern==1 ? dy : p.pattern==2 ? holoSqrt((dx*dx+dy*dy)*256) :
+            p.pattern==3 ? holoTurn(dx,dy) : dx;
+        raw[i] = v;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+        if (dx > span) span = dx;
+        if (-dx > span) span = -dx;
+    }
+    for (int i = 0; i < w*h; ++i) {
+        if (!member[i]) continue;
+        const int v = raw[i];
+        int t = p.pattern==3 ? v : p.pattern==4 ? (v >= 0 ? 32768 + v*32767/span : 32768 - (-v)*32767/span) :
+            hi > lo ? (v-lo)*65535/(hi-lo) : 0;
+        if (holo[1]) {
+            const int k = holo[1]*10;
+            t += (int)(holoWarp(i%w,i/w,holo[2])*k/1000) - 32768*k/1000;
+        }
+        if (p.pattern == 3) t = ((t%65536 + 65536)%65536 + 32768/n) % 65536;
+        else t = t < 0 ? 0 : t > 65535 ? 65535 : t;
+        band[i] = (signed char)(t*n/65536);
+    }
+    return n;
+}
+
 // Center dot stacked on a layer: apply that layer (at its opacity) first,
 // then the center filter. Row-vector order, so the product is under * center.
 inline void stackedMatrix(const Preset& c, float (&m)[5][5], int under) {
