@@ -1,6 +1,6 @@
 #pragma once
 // The preset is data, never executable code. All dimensions are physical pixels.
-constexpr int Limit = 122, MaxText = 16000;
+constexpr int Limit = 66, MaxText = 12000;
 struct Preset {
     int w, h, x, y, contrast, saturation, amount, bias[3];
     int opacity, modulation, customOutline, outline[3], center[3];
@@ -224,8 +224,8 @@ inline void stackedMatrix(const Preset& c, float (&m)[5][5], int under) {
 inline unsigned configureUrl(const Preset& preset, int resize, unsigned layers, char* url, unsigned capacity) {
     constexpr char prefix[] = "https://rreticle.github.io/#config=";
     const int width = preset.w + resize, height = preset.h + resize;
-    // Reserve the largest possible suffix: &w=122&h=122&layers=7 and a terminator.
-    constexpr unsigned suffixCapacity = sizeof("&w=122&h=122&layers=7");
+    // Reserve the largest possible suffix: &w=66&h=66&layers=7 and a terminator.
+    constexpr unsigned suffixCapacity = sizeof("&w=66&h=66&layers=7");
     unsigned pos = sizeof(prefix) - 1;
     if (width < 1 || width > Limit || height < 1 || height > Limit || layers > 7 ||
         capacity <= pos + suffixCapacity) return 0;
