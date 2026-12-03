@@ -7,7 +7,7 @@ struct Preset {
     int separateOutline,outlineFilter[6];
     int fill[6]; // transparency, white blend, custom flag, red, green, blue
     // Center dot (rr3): 0 color / 1 filter, transparency, white blend,
-    // stack on the layer beneath, use the fill filter, and its own filter.
+    // placement (0 top, 1 stacked filter, 2 bottom), linked filter, and filter values.
     int centerMode, centerTransparency, centerWhite, centerStack, centerLinked, centerFilter[6];
     unsigned char mask[Limit * Limit]; // 0 empty, 1 filter, 2 outline, 3 color, 4 color over fill, 5 color over outline
 };
@@ -85,7 +85,7 @@ inline bool parseConfig(const char* text,unsigned n,Preset& c) {
     }
     if(text[2]=='3'){
         // mode, transparency, white blend, stack, linked; then the filter when unlinked.
-        constexpr int maximum[]={1,90,100,1,1};
+        constexpr int maximum[]={1,90,100,2,1};
         int* values[]={&c.centerMode,&c.centerTransparency,&c.centerWhite,&c.centerStack,&c.centerLinked};
         if(pos+10>n)return false;
         for(int i=0;i<5;++i){
@@ -175,7 +175,7 @@ inline unsigned encodeConfig(const Preset& c,char* out,unsigned cap) {
     }
     if(center){
         const int values[]={c.centerMode,c.centerTransparency,c.centerWhite,c.centerStack,c.centerLinked};
-        constexpr int maximum[]={1,90,100,1,1};
+        constexpr int maximum[]={1,90,100,2,1};
         if(cap<n+10+(c.centerLinked?0:12))return 0;
         for(int i=0;i<5;++i){if(values[i]<0||values[i]>maximum[i])return 0;out[n++]=alphabet[values[i]/64];out[n++]=alphabet[values[i]%64];}
         if(!c.centerLinked)for(int i=0;i<6;++i){

@@ -21,6 +21,9 @@ int main(){
     // Linked center with separate outline: rr3 without the center filter block.
     a.centerLinked=1;a.separateOutline=1;int o[6]={900,0,1000,0,0,0};for(int i=0;i<6;++i)a.outlineFilter[i]=o[i];
     n=encodeConfig(a,t,sizeof t); b={}; assert(n&&t[2]=='3'&&parseConfig(t,n,b)&&b.separateOutline==1&&b.outlineFilter[0]==900&&b.centerLinked==1);
+    a.centerStack=2;
+    n=encodeConfig(a,t,sizeof t);b={};assert(n&&parseConfig(t,n,b)&&b.centerStack==2);
+    assert(b.mask[4]==4&&b.mask[5]==5);
     // Corrupted center block is rejected.
     t[4+38+12+2+12+3]='*'; b={}; assert(!parseConfig(t,n,b));
     // Stacked matrix equals applying the under layer (at its opacity) then the center filter.

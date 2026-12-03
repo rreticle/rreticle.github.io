@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/rebuild-tray.yml'
       - 'scripts/rebuild-tray.py'
+      - 'native/main.cpp'
+      - 'native/preset.h'
 permissions:
   contents: write
 jobs:

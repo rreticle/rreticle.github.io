@@ -103,13 +103,18 @@ static void restore() {
         z>=-94 && z<=94 && active.w+z>=1 && active.h+z>=1 && active.w+z<=Limit && active.h+z<=Limit) resize=z;
     RegCloseKey(key);
 }
+static bool inRegion(int pixel,int kind) {
+    if(active.centerStack==2 && pixel>=4)
+        return kind==3 || kind==(pixel==4?1:2);
+    return pixel==kind;
+}
 static HRGN region(int kind) {
     HRGN result=CreateRectRgn(0,0,0,0);
     if (!result) return 0;
     for (int y=0;y<height;++y) for (int x=0;x<width;) {
-        if (visible[y*width+x]!=kind) { ++x; continue; }
+        if (!inRegion(visible[y*width+x],kind)) { ++x; continue; }
         int left=x;
-        while (x<width && visible[y*width+x]==kind) ++x;
+        while (x<width && inRegion(visible[y*width+x],kind)) ++x;
         HRGN run=CreateRectRgn(left,y,x,y+1);
         if (!run || !CombineRgn(result,result,run,RGN_OR)) {
             if(run) DeleteObject(run); DeleteObject(result); return 0;
@@ -153,15 +158,17 @@ static bool render() {
     if (width<1 || height<1 || width>Limit || height>Limit) return false;
     // Visible kinds: 1 fill, 2 outline, 3 center, 4 center on fill, 5 center on outline.
     bool kinds[6]={};
-    const bool stack=active.centerMode==1&&active.centerStack;
+    const bool stack=active.centerMode==1&&active.centerStack==1;
     for (int y=0;y<height;++y) for(int x=0;x<width;++x) {
         unsigned char v=active.mask[((2*y+1)*active.h/(2*height))*active.w+(2*x+1)*active.w/(2*width)];
         if(v>=4) {
             bool under=v==4?showFill:showOutline;
-            v=showCenter?(stack&&under?v:3):v==4?1:2;
+            v=showCenter?((stack||active.centerStack==2)&&under?v:3):v==4?1:2;
         }
         if ((v==1&&!showFill)||(v==2&&!showOutline)||(v==3&&!showCenter)) v=0;
-        visible[y*width+x]=v; kinds[v]=true;
+        visible[y*width+x]=v;
+        if(active.centerStack==2 && v>=4){kinds[3]=true;kinds[v==4?1:2]=true;}
+        else kinds[v]=true;
     }
     int x=GetSystemMetrics(SM_CXSCREEN)/2+active.x-width/2;
     int y=GetSystemMetrics(SM_CYSCREEN)/2+active.y-height/2;
@@ -196,7 +203,12 @@ static bool render() {
         for (auto& l:layers) if (l.mag && !MagSetWindowFilterList(l.mag,MW_FILTERMODE_EXCLUDE,n,exclude)) goto fail;
     }
     if (!refresh()) goto fail;
-    for (auto& l:layers) if (l.host && !SetWindowPos(l.host,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW)) goto fail;
+    for (int i=0;i<5;++i) {
+        // Raise the center first in bottom mode, then fill and outline above it.
+        const int index=active.centerStack==2 && i<3?(i+2)%3:i;
+        HWND host=layers[index].host;
+        if(host && !SetWindowPos(host,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW)) goto fail;
+    }
     // Static color-only masks need no refresh timer.
     {
         bool live=false;
