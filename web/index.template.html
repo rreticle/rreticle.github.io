@@ -761,7 +761,6 @@ for(const select of document.querySelectorAll('select.icon-select')){
  select.after(group);
 }
 for(const b of document.querySelectorAll('[data-layer-tab]'))b.onclick=()=>selectLayer(b.dataset.layerTab);
-for(const id of ['fill','outline','center'])$(id).addEventListener('change',()=>{if($(id).checked)activeLayer=id});
 function syncLayerTabs(){
  for(const b of document.querySelectorAll('[data-layer-tab]')){const on=b.dataset.layerTab===activeLayer;b.setAttribute('aria-selected',String(on));b.closest('.layer-tab').classList.toggle('is-active',on)}
  for(const select of document.querySelectorAll('select.icon-select'))for(const b of select.nextElementSibling.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.value===select.value));
