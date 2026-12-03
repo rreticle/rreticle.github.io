@@ -1,6 +1,6 @@
 #pragma once
 // The preset is data, never executable code. All dimensions are physical pixels.
-constexpr int Limit = 96, MaxText = 12000;
+constexpr int Limit = 122, MaxText = 16000;
 struct Preset {
     int w, h, x, y, contrast, saturation, amount, bias[3];
     int opacity, modulation, customOutline, outline[3], center[3];
@@ -51,7 +51,7 @@ inline bool parseConfig(const char* text,unsigned n,Preset& c) {
         &c.bias[0],&c.bias[1],&c.bias[2],&c.opacity,&c.modulation,&c.customOutline,
         &c.outline[0],&c.outline[1],&c.outline[2],&c.center[0],&c.center[1],&c.center[2]};
     const int lo[]={1,1,-500,-500,100,0,0,-500,-500,-500,10,0,0,0,0,0,0,0,0};
-    const int hi[]={96,96,500,500,1500,1500,1000,500,500,500,100,100,1,255,255,255,255,255,255};
+    const int hi[]={Limit,Limit,500,500,1500,1500,1000,500,500,500,100,100,1,255,255,255,255,255,255};
     unsigned pos=4;
     for(int i=0;i<19;++i) {
         int a=digit(text[pos++]),b=digit(text[pos++]);
@@ -224,8 +224,8 @@ inline void stackedMatrix(const Preset& c, float (&m)[5][5], int under) {
 inline unsigned configureUrl(const Preset& preset, int resize, unsigned layers, char* url, unsigned capacity) {
     constexpr char prefix[] = "https://rreticle.github.io/#config=";
     const int width = preset.w + resize, height = preset.h + resize;
-    // Reserve the largest possible suffix: &w=96&h=96&layers=7 and a terminator.
-    constexpr unsigned suffixCapacity = sizeof("&w=96&h=96&layers=7");
+    // Reserve the largest possible suffix: &w=122&h=122&layers=7 and a terminator.
+    constexpr unsigned suffixCapacity = sizeof("&w=122&h=122&layers=7");
     unsigned pos = sizeof(prefix) - 1;
     if (width < 1 || width > Limit || height < 1 || height > Limit || layers > 7 ||
         capacity <= pos + suffixCapacity) return 0;
@@ -235,7 +235,8 @@ inline unsigned configureUrl(const Preset& preset, int resize, unsigned layers, 
     pos += size;
     auto append = [&](const char* s) { while (*s) url[pos++] = *s++; };
     auto number = [&](int value) {
-        if (value >= 10) url[pos++] = char('0' + value / 10);
+        if (value >= 100) url[pos++] = char('0' + value / 100);
+        if (value >= 10) url[pos++] = char('0' + value / 10 % 10);
         url[pos++] = char('0' + value % 10);
     };
     append("&w="); number(width);
