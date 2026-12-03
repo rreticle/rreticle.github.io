@@ -180,7 +180,7 @@ kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;backgro
 [data-layer=outline]{--layer:var(--layer-outline)}
 [data-layer=center]{--layer:var(--layer-center)}
 .layer-section{margin-top:11px;padding-top:11px}
-.layer-tabs{position:relative;z-index:1;display:flex;align-items:flex-end;gap:0;margin-bottom:-1px;padding:0 12px}
+.layer-tabs{position:relative;z-index:1;display:flex;align-items:flex-end;gap:0;margin-bottom:-1px;padding:0}
 .layer-tab{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0;height:36px;padding:0 7px 0 6px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;color:var(--muted)}
 .layer-tab:not(.is-active):hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .layer-tab:not(.is-active)+.layer-tab:not(.is-active)::before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:1px;background:var(--line)}
@@ -188,6 +188,10 @@ kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;backgro
 .layer-tab.is-active::before,.layer-tab.is-active::after{content:"";position:absolute;bottom:0;width:6px;height:6px;border:0 solid var(--line);pointer-events:none}
 .layer-tab.is-active::before{left:-6px;border-right-width:1px;border-bottom-width:1px;border-bottom-right-radius:6px;box-shadow:3px 3px 0 3px var(--sub)}
 .layer-tab.is-active::after{right:-6px;border-left-width:1px;border-bottom-width:1px;border-bottom-left-radius:6px;box-shadow:-3px 3px 0 3px var(--sub)}
+/* The end tabs sit flush with the panel's sides: an active end tab drops its outer foot and the panel squares that corner. */
+.layer-tab.is-active:first-child::before,.layer-tab.is-active:last-child::after{display:none}
+.layer-section:has(.layer-tab.is-active:first-child) .layer-panel{border-top-left-radius:0}
+.layer-section:has(.layer-tab.is-active:last-child) .layer-panel{border-top-right-radius:0}
 .layer-tab button[role=tab]{display:flex;align-items:center;flex:1;gap:6px;min-width:0;height:100%;padding:0 8px 0 3px;border:0;border-radius:0;background:transparent;color:inherit;font-size:12px;font-weight:650;text-align:left;white-space:nowrap;overflow:hidden}
 .layer-tab button[role=tab] span{overflow:hidden;text-overflow:ellipsis}
 .layer-tab:has(input:disabled){opacity:.45}
