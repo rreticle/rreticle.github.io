@@ -80,8 +80,14 @@ jobs:
                   page.evaluate("()=>{const s=document.querySelector('#outline_filter');s.value='Night vision';s.dispatchEvent(new Event('input',{bubbles:true}))}")
                   extra=page.evaluate("decodeConfig(document.querySelector('#presetText').value).extra")
                   assert code().startswith('rr4:') and extra[1]==[128,255,82,0],extra
+                  page.evaluate("()=>{const c=document.querySelector('#center');if(!c.checked)c.click()}")
+                  page.locator('#tab_center').click()
+                  page.locator('#cmode + .icon-choices button[data-value="Glass"]').click()
+                  center=page.evaluate("decodeConfig(document.querySelector('#presetText').value).centerFx")
+                  assert code().startswith('rr4:') and center['mode']==2,center
+                  assert page.locator('#ccRow').is_hidden()
                   assert not errors,errors
-                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline, Night vision')
+                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision')
                   page.close()
               browser.close()
           PY
