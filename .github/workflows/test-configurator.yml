@@ -51,7 +51,7 @@ jobs:
                   frame=grid_dimensions()
                   assert 0<frame[0]<=330 and frame[0]==frame[1] and frame[2:]==frame[:2]
                   assert page.locator('#zoom').input_value()=='1'
-                  assert page.locator('[data-shape="Cross"]').evaluate("(b)=>getComputedStyle(b).backgroundColor")=='rgb(184, 200, 74)'
+                  assert page.locator('[data-shape="Cross"]').evaluate("(b)=>getComputedStyle(b).backgroundImage").startswith('linear-gradient(')
                   page.locator('#length').fill('30')
                   page.locator('#length').press('Tab')
                   before=code()
