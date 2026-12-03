@@ -27,8 +27,9 @@ static char saved[MaxText], incoming[MaxText];
 static unsigned savedSize;
 static RECT source;
 struct Layer { HWND host, mag; COLORREF color; };
-// Fill, outline, center dot, center stacked on fill, center stacked on outline.
-static Layer layers[5];
+// Fill, outline, center dot, center stacked on fill, center stacked on outline;
+// then up to MaxBands windows each for a holographic fill and outline.
+static Layer layers[5+2*MaxBands];
 static NOTIFYICONDATAW tray;
 
 static void error(const wchar_t* message) {
@@ -108,13 +109,14 @@ static bool inRegion(int pixel,int kind) {
         return kind==3 || kind==(pixel==4?1:2);
     return pixel==kind;
 }
-static HRGN region(int kind) {
+// The pixels for which inside(index) is true, as one region built from horizontal runs.
+template<class F> static HRGN region(F inside) {
     HRGN result=CreateRectRgn(0,0,0,0);
     if (!result) return 0;
     for (int y=0;y<height;++y) for (int x=0;x<width;) {
-        if (!inRegion(visible[y*width+x],kind)) { ++x; continue; }
+        if (!inside(y*width+x)) { ++x; continue; }
         int left=x;
-        while (x<width && inRegion(visible[y*width+x],kind)) ++x;
+        while (x<width && inside(y*width+x)) ++x;
         HRGN run=CreateRectRgn(left,y,x,y+1);
         if (!run || !CombineRgn(result,result,run,RGN_OR)) {
             if(run) DeleteObject(run); DeleteObject(result); return 0;
@@ -151,6 +153,22 @@ static bool refresh() {
     }
     return ok;
 }
+// One overlay window cut to shape. With an effect it shows the screen through that color matrix;
+// without one it paints its flat color.
+static bool makeLayer(Layer& l,int x,int y,BYTE alpha,HRGN shape,MAGCOLOREFFECT* effect,COLORREF color) {
+    l.color=color;
+    l.host=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|
+        WS_EX_LAYERED|WS_EX_NOACTIVATE,L"rreticle.layer",L"",WS_POPUP|WS_CLIPCHILDREN,
+        x,y,width,height,0,0,instance,0);
+    if (!l.host || !SetLayeredWindowAttributes(l.host,0,alpha,LWA_ALPHA) || !SetWindowRgn(l.host,shape,FALSE)) {
+        DeleteObject(shape); return false;
+    }
+    if (!effect) return true;
+    if (!magnification) return false;
+    l.mag=CreateWindowExW(0,L"Magnifier",L"",WS_CHILD|WS_VISIBLE,0,0,width,height,l.host,0,instance,0);
+    MAGTRANSFORM t={}; t.v[0][0]=t.v[1][1]=t.v[2][2]=1;
+    return l.mag && MagSetWindowTransform(l.mag,&t) && MagSetColorEffect(l.mag,effect);
+}
 static bool render() {
     stop();
     if (!enabled) return true;
@@ -175,39 +193,47 @@ static bool render() {
     source={x,y,x+width,y+height};
     for (int i=0;i<5;++i) {
         if (!kinds[i+1]) continue;
-        auto& l=layers[i];
         const int* rgb=i==0?active.fill+3:i==1?active.outline:active.center;
-        l.color=RGB(rgb[0],rgb[1],rgb[2]);
-        l.host=CreateWindowExW(WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_TRANSPARENT|
-            WS_EX_LAYERED|WS_EX_NOACTIVATE,L"rreticle.layer",L"",WS_POPUP|WS_CLIPCHILDREN,
-            x,y,width,height,0,0,instance,0);
-        if (!l.host) goto fail;
-        if (!SetLayeredWindowAttributes(l.host,0,(BYTE)(((i==0?100-active.fill[0]:i==1?active.opacity:100-active.centerTransparency)*255+50)/100),LWA_ALPHA)) goto fail;
-        HRGN shape=region(i+1);
+        const BYTE alpha=(BYTE)(((i==0?100-active.fill[0]:i==1?active.opacity:100-active.centerTransparency)*255+50)/100);
+        const bool filtered=(i==0 && !active.fill[2]) || (i==1 && !active.customOutline) || (i>=2 && active.centerMode==1);
+        MAGCOLOREFFECT effect;
+        if (filtered && i<2 && active.holo[i][0]) {
+            // Holographic: one window per color band, each with the layer's filter and that band's tint.
+            unsigned char member[Limit*Limit]; signed char band[Limit*Limit];
+            for (int p=0;p<width*height;++p) member[p]=inRegion(visible[p],i+1);
+            const int bands=holoBands(member,width,height,active.holo[i],band);
+            for (int b=0;b<bands;++b) {
+                bool used=false;
+                for (int p=0;p<width*height;++p) used|=band[p]==b;
+                if (!used) continue;
+                HRGN shape=region([&](int p){return band[p]==b;});
+                if (!shape) goto fail;
+                matrix(active,effect.v,i,HoloPalettes[active.holo[i][0]-1].tint[b]);
+                if (!makeLayer(layers[5+i*MaxBands+b],x,y,alpha,shape,&effect,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
+            }
+            continue;
+        }
+        HRGN shape=region([&](int p){return inRegion(visible[p],i+1);});
         if (!shape) goto fail;
-        if (!SetWindowRgn(l.host,shape,FALSE)) { DeleteObject(shape); goto fail; }
-        if ((i==0 && !active.fill[2]) || (i==1 && !active.customOutline) || (i>=2 && active.centerMode==1)) {
-            if (!magnification) goto fail;
-            l.mag=CreateWindowExW(0,L"Magnifier",L"",WS_CHILD|WS_VISIBLE,
-                0,0,width,height,l.host,0,instance,0);
-            MAGTRANSFORM t={}; t.v[0][0]=t.v[1][1]=t.v[2][2]=1;
-            MAGCOLOREFFECT effect;
+        if (filtered) {
             if (i<3) matrix(active,effect.v,i);
             else stackedMatrix(active,effect.v,i-3);
-            if (!l.mag || !MagSetWindowTransform(l.mag,&t) || !MagSetColorEffect(l.mag,&effect)) goto fail;
         }
+        if (!makeLayer(layers[i],x,y,alpha,shape,filtered?&effect:0,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
     }
     {
-        HWND exclude[5]; int n=0;
+        HWND exclude[5+2*MaxBands]; int n=0;
         for (auto& l:layers) if (l.host) exclude[n++]=l.host;
         for (auto& l:layers) if (l.mag && !MagSetWindowFilterList(l.mag,MW_FILTERMODE_EXCLUDE,n,exclude)) goto fail;
     }
     if (!refresh()) goto fail;
     for (int i=0;i<5;++i) {
-        // Raise the center first in bottom mode, then fill and outline above it.
+        // Raise the center first in bottom mode, then fill and outline above it, each with its bands.
         const int index=active.centerStack==2 && i<3?(i+2)%3:i;
-        HWND host=layers[index].host;
-        if(host && !SetWindowPos(host,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW)) goto fail;
+        for (int b=-1;b<(index<2?MaxBands:0);++b) {
+            HWND host=layers[b<0?index:5+index*MaxBands+b].host;
+            if(host && !SetWindowPos(host,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW)) goto fail;
+        }
     }
     // Static color-only masks need no refresh timer.
     {
