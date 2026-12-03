@@ -73,13 +73,15 @@ jobs:
                   shape('Dot')
                   assert select_value()=='Dot'
                   page.locator('#tab_outline').click()
-                  page.locator('#omode + .icon-choices button[data-value="Holo"]').click()
+                  page.locator('#omode + .icon-choices button[data-value="Glass"]').click()
                   assert code().startswith('rr4:')
-                  page.locator('#oholo + .icon-choices button[data-value="Refraction"]').click()
-                  holo=page.evaluate("decodeConfig(document.querySelector('#presetText').value).holo")
-                  assert holo[0][0]==0 and holo[1][0]==5,holo
+                  assert page.evaluate("decodeConfig(document.querySelector('#presetText').value).outline[2]")==2
+                  page.locator('#omode + .icon-choices button[data-value="Adaptive"]').click()
+                  page.evaluate("()=>{const s=document.querySelector('#outline_filter');s.value='Night vision';s.dispatchEvent(new Event('input',{bubbles:true}))}")
+                  extra=page.evaluate("decodeConfig(document.querySelector('#presetText').value).extra")
+                  assert code().startswith('rr4:') and extra[1]==[128,255,82,0],extra
                   assert not errors,errors
-                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, holographic outline')
+                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline, Night vision')
                   page.close()
               browser.close()
           PY
