@@ -86,8 +86,12 @@ jobs:
                   center=page.evaluate("decodeConfig(document.querySelector('#presetText').value).centerFx")
                   assert code().startswith('rr4:') and center['mode']==2,center
                   assert page.locator('#ccRow').is_hidden()
+                  page.locator('#tab_fill').click()
+                  page.evaluate("()=>{const c=document.querySelector('#outline');c.click();c.click()}")
+                  page.evaluate("()=>{const e=document.querySelector('#fillOpacity');e.value=70;e.dispatchEvent(new Event('input',{bubbles:true}))}")
+                  assert page.locator('#fillFields').is_visible() and page.locator('#tab_fill').get_attribute('aria-selected')=='true'
                   assert not errors,errors
-                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision')
+                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision, layer tabs')
                   page.close()
               browser.close()
           PY
