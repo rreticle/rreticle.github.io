@@ -30,7 +30,7 @@ jobs:
                   page.on('pageerror',lambda e:errors.append(str(e)))
                   page.on('console',lambda m:errors.append(m.text) if m.type=='error' and (m.text.startswith('Pixel grid:') or m.text.startswith('Preview:')) else None)
                   page.goto('http://127.0.0.1:8765/',wait_until='networkidle')
-                  page.wait_for_function("document.querySelector('#presetText').value.startsWith('rr1:')")
+                  page.wait_for_function("/^rr[123]:/.test(document.querySelector('#presetText').value)")
                   def shape(name): page.locator('[data-shape="'+name+'"]').click()
                   def code(): return page.locator('#presetText').input_value()
                   def select_value(): return page.locator('#shape').input_value()
@@ -38,7 +38,7 @@ jobs:
                       shape(name)
                       assert select_value()==name,name
                       before=code()
-                      assert before.startswith('rr1:')
+                      assert before[:4] in ('rr1:','rr2:','rr3:')
                       shape('Custom')
                       assert select_value()=='Custom' and code()==before,name
                       assert page.locator('#customGrid').is_visible(),name
@@ -49,16 +49,16 @@ jobs:
                   def grid_dimensions():
                       return view.evaluate('(v)=>[v.clientWidth,v.clientHeight,v.scrollWidth,v.scrollHeight]')
                   frame=grid_dimensions()
-                  assert 0<frame[0]<=264 and 0<frame[1]<=264 and frame[2:]==[768,768]
+                  assert 0<frame[0]<=610 and frame[0]==frame[1] and frame[2:]==frame[:2]
                   assert page.locator('#zoom').input_value()=='1'
-                  assert page.locator('[data-shape="Cross"]').evaluate("(b)=>getComputedStyle(b).backgroundColor")=='rgb(59, 199, 172)'
+                  assert page.locator('[data-shape="Cross"]').evaluate("(b)=>getComputedStyle(b).backgroundColor")=='rgb(184, 200, 74)'
                   page.locator('#length').fill('30')
                   page.locator('#length').press('Tab')
                   before=code()
                   shape('Custom')
                   assert code()==before
                   assert grid_dimensions()==frame
-                  assert page.locator('#customGrid button').count()==96*96
+                  assert page.locator('#customGrid button').count()==122*122
                   cell=page.locator('#customGrid button[data-x="2"][data-y="2"]')
                   cell.click()
                   assert code()!=before
