@@ -72,8 +72,14 @@ jobs:
                   assert code()==edited
                   shape('Dot')
                   assert select_value()=='Dot'
+                  page.locator('#tab_outline').click()
+                  page.locator('#omode + .icon-choices button[data-value="Holo"]').click()
+                  assert code().startswith('rr4:')
+                  page.locator('#oholo + .icon-choices button[data-value="Refraction"]').click()
+                  holo=page.evaluate("decodeConfig(document.querySelector('#presetText').value).holo")
+                  assert holo[0][0]==0 and holo[1][0]==5,holo
                   assert not errors,errors
-                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo')
+                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, holographic outline')
                   page.close()
               browser.close()
           PY
