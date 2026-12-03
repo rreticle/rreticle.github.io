@@ -55,6 +55,9 @@ button,select,input[type=number],input[type=text]{min-height:30px;border:1px sol
 
 /* The sidebar scrolls on its own so opening Advanced or the layer toggles never lengthens the page. */
 @media(min-width:801px){.workbench>.panel.right{height:0;min-height:100%;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}}
+/* The sidebar also stays in view while the page scrolls, and Copy config and Paste config stay pinned at its top.
+   overflow:clip keeps the rounded corners without making the workbench a scroll container, which would stop sticky. */
+@media(min-width:801px){.workbench{overflow:clip}.workbench>.panel.right{position:sticky;top:0;align-self:start;height:auto;min-height:0;max-height:100vh}.workbench>.panel.right>.config-actionbar{position:sticky;top:0;z-index:5}}
 /* Install steps, centered above the workspace; the download sits under the preview. */
 .intro-steps{margin:2px auto 16px}.intro-steps ol{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 28px;margin:0;padding:0;list-style:none;counter-reset:step}.intro-steps li{counter-increment:step;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--fg)}.intro-steps li::before{content:counter(step);flex:0 0 20px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--primary,#7d55c0);color:var(--on-primary-c,#fff);font-size:11px;font-weight:700}
 .download-here{display:flex;align-items:center;gap:8px}.download-here .small{color:var(--muted)}
@@ -94,6 +97,7 @@ button,select,input[type=number],input[type=text]{min-height:30px;border:1px sol
 
 /* Neutral structure: labels and readouts never take an accent. */
 .section-heading{border-left-color:var(--line-strong)}
+.shape-label{border-left:2px solid var(--line-strong);padding-left:7px}
 .meta{color:var(--muted)}
 .preview-credit a{color:var(--muted)}
 .preview-credit a:hover{color:var(--primary-ink)}
