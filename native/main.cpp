@@ -505,8 +505,9 @@ static bool inRound(int x,int y,int l,int t,int r,int b,int radius) {
     int dy=y<t+radius?t+radius-y:y>b-radius?y-(b-radius):0;
     return dx*dx+dy*dy<=radius*radius;
 }
-// Clipboard glyph in the configurator's violet, drawn with 4x4 supersampling into a premultiplied 32-bit DIB.
-static HANDLE pasteIcon(HWND w,DWORD rgb) {
+// Menu glyphs in the configurator's violet, drawn with 4x4 supersampling into a premultiplied 32-bit DIB.
+// inside(x,y) tests a point on a 1024-unit square (1/64 of the 16-unit icon grid).
+template<class F> static HANDLE menuIcon(HWND w,DWORD rgb,F inside) {
     UINT dpi=GetDpiForWindow(w); if(!dpi) dpi=96;
     int size=(16*dpi+48)/96;
     BITMAPINFO info={}; info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER); info.bmiHeader.biWidth=size; info.bmiHeader.biHeight=-size; info.bmiHeader.biPlanes=1; info.bmiHeader.biBitCount=32;
@@ -518,15 +519,25 @@ static HANDLE pasteIcon(HWND w,DWORD rgb) {
         int hits=0;
         for(int sy=0;sy<4;sy++) for(int sx=0;sx<4;sx++) {
             int x=((px*4+sx)*2+1)*16*64/(8*size), y=((py*4+sy)*2+1)*16*64/(8*size);
-            bool board=inRound(x,y,160,128,864,992,128)&&!inRound(x,y,256,224,768,896,64);
-            bool clip=inRound(x,y,320,32,704,288,64);
-            bool lines=(x>=352&&x<=672&&((y>=448&&y<=528)||(y>=640&&y<=720)));
-            if(board||clip||lines) hits++;
+            if(inside(x,y)) hits++;
         }
         DWORD a=hits*255/16;
         bits[py*size+px]=a<<24|(red*a/255)<<16|(green*a/255)<<8|(blue*a/255);
     }
     return bitmap;
+}
+// Clipboard (Paste config).
+static bool clipboardGlyph(int x,int y) {
+    bool board=inRound(x,y,160,128,864,992,128)&&!inRound(x,y,256,224,768,896,64);
+    bool clip=inRound(x,y,320,32,704,288,64);
+    bool lines=(x>=352&&x<=672&&((y>=448&&y<=528)||(y>=640&&y<=720)));
+    return board||clip||lines;
+}
+// Crosshair (Configure rreticle): four arms around a gap and a center dot.
+static bool reticleGlyph(int x,int y) {
+    bool across=y>=448&&y<=576&&((x>=64&&x<=352)||(x>=672&&x<=960));
+    bool down=x>=448&&x<=576&&((y>=64&&y<=352)||(y>=672&&y<=960));
+    return across||down||inRound(x,y,432,432,592,592,80);
 }
 static void menu(HWND w) {
     syncMenuTheme(w);
@@ -540,7 +551,8 @@ static void menu(HWND w) {
         RegQueryValueExW(theme,L"AppsUseLightTheme",0,&type,(BYTE*)&light,&size);
         RegCloseKey(theme);
     }
-    HANDLE accent=pasteIcon(w,light?0x7d55c0:0xa67dd5);
+    const DWORD violet=light?0x7d55c0:0xa67dd5;
+    HANDLE accent=menuIcon(w,violet,clipboardGlyph), configure=menuIcon(w,violet,reticleGlyph);
     MENUITEMINFOW item={}; item.cbSize=sizeof(item); item.fMask=MIIM_BITMAP;
     item.hbmpItem=accent;
     if(accent)SetMenuItemInfoW(m,Load,0,&item);
@@ -551,8 +563,20 @@ static void menu(HWND w) {
     AppendMenuW(m, MF_STRING, Enable, reticleAction);
     AppendMenuW(m, MF_STRING, Quick, quickKeys ? L"Disable hotkeys" : L"Enable hotkeys");
     AppendMenuW(m,MF_SEPARATOR,0,0);
-    // Saving is offered only while the current config is not already a profile.
+    AppendMenuW(m,MF_STRING,Configure,L"Configure rreticle");
+    item.hbmpItem=configure;
+    if(configure)SetMenuItemInfoW(m,Configure,0,&item);
     readProfiles();
+    if(HMENU load=CreatePopupMenu()) {
+        wchar_t text[]=L"Profile 1";
+        for(int i=0;i<3;++i) {
+            text[8]=(wchar_t)(L'1'+i);
+            if(profileSize[i]) AppendMenuW(load,MF_STRING,ProfileLoad+i,text);
+            else AppendMenuW(load,MF_STRING|MF_GRAYED,0,L"(empty)");
+        }
+        AppendMenuW(m,MF_POPUP,(UPTR)load,L"Load profile");
+    }
+    // Saving is offered only while the current config is not already a profile.
     if(loadedProfile()<0) {
         int empty=-1;
         for(int i=0;i<3 && empty<0;++i) if(!profileSize[i]) empty=i;
@@ -565,24 +589,13 @@ static void menu(HWND w) {
             AppendMenuW(m,MF_POPUP,(UPTR)replace,L"Save config to profile");
         }
     }
-    if(HMENU load=CreatePopupMenu()) {
-        wchar_t text[]=L"Profile 1";
-        for(int i=0;i<3;++i) {
-            text[8]=(wchar_t)(L'1'+i);
-            if(profileSize[i]) AppendMenuW(load,MF_STRING,ProfileLoad+i,text);
-            else AppendMenuW(load,MF_STRING|MF_GRAYED,0,L"(empty)");
-        }
-        AppendMenuW(m,MF_POPUP,(UPTR)load,L"Load profile");
-    }
-    AppendMenuW(m,MF_SEPARATOR,0,0);
-    AppendMenuW(m,MF_STRING,Configure,L"Configure rreticle");
-    AppendMenuW(m,MF_STRING,CopyConfig,L"Copy current config");
+    AppendMenuW(m,MF_STRING,CopyConfig,L"Copy config to clipboard");
     AppendMenuW(m,MF_SEPARATOR,0,0);
     AppendMenuW(m,MF_STRING,Uninstall,L"Uninstall rreticle");
     AppendMenuW(m,MF_STRING,Quit,L"Exit");
     SetForegroundWindow(w);
     int selected=TrackPopupMenu(m,TPM_RIGHTBUTTON|TPM_RETURNCMD,p.x,p.y,0,w,0);
-    DestroyMenu(m); if(accent)DeleteObject(accent); PostMessageW(w,WM_NULL,0,0);
+    DestroyMenu(m); if(accent)DeleteObject(accent); if(configure)DeleteObject(configure); PostMessageW(w,WM_NULL,0,0);
     action(selected);
 }
 // A click shows or hides the reticle after one double-click interval; a double click pastes a config instead.
