@@ -30,7 +30,7 @@ jobs:
                   page.on('pageerror',lambda e:errors.append(str(e)))
                   page.on('console',lambda m:errors.append(m.text) if m.type=='error' and (m.text.startswith('Pixel grid:') or m.text.startswith('Preview:')) else None)
                   page.goto('http://127.0.0.1:8765/',wait_until='networkidle')
-                  page.wait_for_function("/^rr[123]:/.test(document.querySelector('#presetText').value)")
+                  page.wait_for_function("/^rr[1-4]:/.test(document.querySelector('#presetText').value)")
                   def shape(name): page.locator('[data-shape="'+name+'"]').click()
                   def code(): return page.locator('#presetText').input_value()
                   def select_value(): return page.locator('#shape').input_value()
@@ -38,7 +38,7 @@ jobs:
                       shape(name)
                       assert select_value()==name,name
                       before=code()
-                      assert before[:4] in ('rr1:','rr2:','rr3:')
+                      assert before[:4] in ('rr1:','rr2:','rr3:','rr4:')
                       shape('Custom')
                       assert select_value()=='Custom' and code()==before,name
                       assert page.locator('#customGrid').is_visible(),name
@@ -90,8 +90,16 @@ jobs:
                   page.evaluate("()=>{const c=document.querySelector('#outline');c.click();c.click()}")
                   page.evaluate("()=>{const e=document.querySelector('#fillOpacity');e.value=70;e.dispatchEvent(new Event('input',{bubbles:true}))}")
                   assert page.locator('#fillFields').is_visible() and page.locator('#tab_fill').get_attribute('aria-selected')=='true'
+                  before=code()
+                  page.locator('#randomize').click()
+                  assert code()!=before and page.evaluate("c=>encodeConfig(decodeConfig(c))===c",code())
+                  page.locator('#notice button').click()
+                  assert code()==before
+                  for _ in range(25):
+                      page.locator('#randomize').click()
+                      assert page.evaluate("c=>encodeConfig(decodeConfig(c))===c",code())
                   assert not errors,errors
-                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision, layer tabs')
+                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision, layer tabs, randomize')
                   page.close()
               browser.close()
           PY
