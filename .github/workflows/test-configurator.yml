@@ -34,7 +34,7 @@ jobs:
                   def shape(name): page.locator('[data-shape="'+name+'"]').click()
                   def code(): return page.locator('#presetText').input_value()
                   def select_value(): return page.locator('#shape').input_value()
-                  for name in ['Cross','Wide cross','X','Line','T','Right angle','Chevron','Dot','Square','Checker']:
+                  for name in ['Cross','Wide cross','X','Line','T','T with dot','Right angle','Chevron','Dot','Square','Checker']:
                       shape(name)
                       assert select_value()==name,name
                       before=code()
@@ -98,8 +98,19 @@ jobs:
                   for _ in range(25):
                       page.locator('#randomize').click()
                       assert page.evaluate("c=>encodeConfig(decodeConfig(c))===c",code())
+                  shape('Cross')
+                  page.evaluate("()=>{for(const id of ['fill','outline'])document.getElementById(id).checked=true;ui()}")
+                  shape('Custom')
+                  page.locator('#tab_outline').click()
+                  page.locator('#customGrid button[data-x="20"][data-y="-20"]').click()
+                  assert page.evaluate("customEdits.outlineAdd.has('20,-20')") and 'O' in ''.join(page.evaluate("current.rows"))
+                  x,y=page.evaluate("[...customPixels][0].split(',').map(Number)")
+                  page.locator(f'#customGrid button[data-x="{x}"][data-y="{y}"]').click()
+                  assert page.evaluate("customEdits.bare.size>0&&[...customEdits.bare].every(k=>customPixels.has(k))")
+                  page.locator('#undoCustom').click()
+                  assert page.evaluate("customEdits.bare.size===0")
                   assert not errors,errors
-                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision, layer tabs, randomize')
+                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision, layer tabs, randomize, layer brushes')
                   page.close()
               browser.close()
           PY
