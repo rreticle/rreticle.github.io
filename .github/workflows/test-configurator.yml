@@ -109,8 +109,25 @@ jobs:
                   assert page.evaluate("customEdits.bare.size>0&&[...customEdits.bare].every(k=>customPixels.has(k))")
                   page.locator('#undoCustom').click()
                   assert page.evaluate("customEdits.bare.size===0")
+                  # A config no preset reproduces loads as an editable Custom drawing with its code unchanged.
+                  drawn='rr4:AVAVH0H0QaAAPoJ_GkL4AlAAACCmB9DVD_BAAAAAAAAAAAAAAAABOEPoPoH0H0H0ABAAAAAAAAOEPoPoH0HwH0D_D_D_AAD_D_D_AAD_D_D_AAJWJIUKUJIWJJJJJJJJJJJJJJJJDddUAUSoSUAdKdJUKUJIUKUJIUKUJIUKUJIWJJJJJJJJJG'
+                  page.evaluate("localStorage.clear()")
+                  assert page.evaluate("c=>loadConfig(c)",drawn)
+                  assert select_value()=='Custom' and code()==drawn and page.locator('.shape-picker').is_visible()
+                  shape('Custom')
+                  page.locator('#tab_fill').click()
+                  page.locator('#customGrid button[data-x="-20"][data-y="20"]').click()
+                  assert code()!=drawn
+                  page.locator('#undoCustom').click()
+                  assert code()==drawn
+                  for _ in range(40):
+                      page.locator('#randomize').click()
+                      made=code()
+                      page.evaluate("localStorage.clear()")
+                      page.evaluate("c=>loadConfig(c)",made)
+                      assert code()==made and select_value()=='Custom',made
                   assert not errors,errors
-                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision, layer tabs, randomize, layer brushes')
+                  print(f'PASS {width}x{height}: all presets, edit/lock, large-grid painting, undo and redo, glass outline and center dot, Night vision, layer tabs, randomize, layer brushes, configs load editable')
                   page.close()
               browser.close()
           PY
