@@ -29,9 +29,9 @@ static RECT source;
 // dx, dy: where the window samples the screen, relative to where it sits (glass windows only).
 struct Layer { HWND host, mag; COLORREF color; int dx, dy; };
 // Fill, outline, center dot, center stacked on fill, center stacked on outline;
-// then the 16 windows of a glass outline and the 16 of a glass center dot (8 edge directions, near and far).
-constexpr int GlassBase[3]={0,5,21};
-static Layer layers[5+32];
+// then the glass outline and center dot windows (eight directions and a clear interior).
+constexpr int GlassBase[3]={0,5,5+GlassWindows};
+static Layer layers[5+2*GlassWindows];
 static NOTIFYICONDATAW tray;
 
 static void error(const wchar_t* message) {
@@ -200,21 +200,21 @@ static bool render() {
         const bool filtered=(i==0 && active.fill[2]!=1) || (i==1 && active.customOutline!=1) || (i>=2 && active.centerMode==1);
         MAGCOLOREFFECT effect;
         if ((i==1 && active.customOutline==2) || (i==2 && active.centerMode==2)) {
-            // Glass outline or center dot: one window per edge direction and mirror distance, each sampling the
+            // Glass outline or center dot: one window per local edge normal, sampling the
             // scene past its edge. The outline's edges are the reticle's; the center dot's are its own.
             signed char rim[Limit*Limit]; unsigned char dot[Limit*Limit];
             for (int p=0;p<width*height;++p) dot[p]=inRegion(visible[p],3);
             const unsigned char* grid=i==1?visible:dot;
             for (int p=0;p<width*height;++p) rim[p]=inRegion(visible[p],i+1)?(signed char)glassRim(grid,width,height,p%width,p/width):-1;
-            for (int k=0;k<16;++k) {
+            for (int k=0;k<GlassWindows;++k) {
                 bool used=false;
                 for (int p=0;p<width*height;++p) used|=rim[p]==k;
                 if (!used) continue;
                 HRGN shape=region([&](int p){return rim[p]==k;});
                 if (!shape) goto fail;
-                glassMatrix(effect.v,GlassKind[k/2]);
+                glassMatrix(effect.v,GlassKind[k]);
                 Layer& l=layers[GlassBase[i]+k];
-                l.dx=GlassDirections[k/2][0]*(k%2?3:1); l.dy=GlassDirections[k/2][1]*(k%2?3:1);
+                l.dx=GlassDirections[k][0]; l.dy=GlassDirections[k][1];
                 if (!makeLayer(l,x,y,alpha,shape,&effect,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
             }
             continue;
@@ -228,7 +228,7 @@ static bool render() {
         if (!makeLayer(layers[i],x,y,alpha,shape,filtered?&effect:0,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
     }
     {
-        HWND exclude[5+32]; int n=0;
+        HWND exclude[5+2*GlassWindows]; int n=0;
         for (auto& l:layers) if (l.host) exclude[n++]=l.host;
         for (auto& l:layers) if (l.mag && !MagSetWindowFilterList(l.mag,MW_FILTERMODE_EXCLUDE,n,exclude)) goto fail;
     }
@@ -236,7 +236,7 @@ static bool render() {
     for (int i=0;i<5;++i) {
         // Raise the center first in bottom mode, then fill and outline above it (with any glass windows).
         const int index=active.centerStack==2 && i<3?(i+2)%3:i;
-        for (int b=-1;b<(index==1||index==2?16:0);++b) {
+        for (int b=-1;b<(index==1||index==2?GlassWindows:0);++b) {
             HWND host=layers[b<0?index:GlassBase[index]+b].host;
             if(host && !SetWindowPos(host,HWND_TOPMOST,x,y,width,height,SWP_NOACTIVATE|SWP_SHOWWINDOW)) goto fail;
         }

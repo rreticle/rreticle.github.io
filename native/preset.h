@@ -244,24 +244,21 @@ inline void glassMatrix(float (&m)[5][5],int kind) {
     for (int j=0;j<3;++j) { m[j][j]=gain[kind][j]; m[4][j]=lift[kind][j]; }
     m[3][3]=m[4][4]=1;
 }
-// A glass outline or center dot pixel shows the scene just past the shape's edge, as a mirror on that edge
-// would. The nearest empty pixel within 3 px (outside the grid counts as empty) gives the edge's outward
-// direction and distance r; that direction's window samples the scene 1 px (r = 1) or 3 px (r > 1) further
-// out. grid: nonzero for every reticle pixel (outline) or every center dot pixel (center dot).
-// Returns direction * 2 + (r > 1), 0-15.
-constexpr int GlassDirections[8][2]={{-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}};
-constexpr int GlassKind[8]={1,1,3,1,2,3,2,2};
+// Outward Sobel normal of the local silhouette, quantized to one source pixel.
+constexpr int GlassWindows=9;
+constexpr int GlassDirections[GlassWindows][2]={{-1,-1},{0,-1},{1,-1},{-1,0},{0,0},{1,0},{-1,1},{0,1},{1,1}};
+constexpr int GlassKind[GlassWindows]={1,1,3,1,0,2,3,2,2};
 inline int glassRim(const unsigned char* grid,int w,int h,int x,int y) {
-    for (int r=1;r<=3;++r) {
-        int best=-1,nearest=99;
-        for (int dy=-r;dy<=r;++dy) for (int dx=-r;dx<=r;++dx) {
-            const int ax=dx<0?-dx:dx, ay=dy<0?-dy:dy, qx=x+dx, qy=y+dy;
-            if ((ax!=r&&ay!=r) || (qx>=0&&qy>=0&&qx<w&&qy<h&&grid[qy*w+qx])) continue;
-            if (ax+ay<nearest) { nearest=ax+ay; best=((dy>0)-(dy<0)+1)*3+(dx>0)-(dx<0)+1; }
+    int nx=0,ny=0;
+    for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx) {
+        const int qx=x+dx,qy=y+dy;
+        if(qx>=0&&qy>=0&&qx<w&&qy<h&&grid[qy*w+qx]) {
+            nx-=dx*(dy==0?2:1); ny-=dy*(dx==0?2:1);
         }
-        if (best>=0) return (best<4?best:best-1)*2+(r>1);
     }
-    return 2;
+    const int ax=nx<0?-nx:nx,ay=ny<0?-ny:ny;
+    const int dx=ax*2<ay?0:(nx>0)-(nx<0),dy=ay*2<ax?0:(ny>0)-(ny<0);
+    return (dy+1)*3+dx+1;
 }
 // Layer: 0 fill, 1 outline, 2 center dot.
 inline void matrix(const Preset& c, float (&m)[5][5], int layer) {
