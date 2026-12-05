@@ -234,20 +234,16 @@ inline void hueTurn(int degrees,float (&h)[3][3]) {
         h[i][0]=red; h[i][2]=blue; h[i][1]=-(lum[0]*red+lum[2]*blue)/lum[1];
     }
 }
-// Glass (mode 2 for the fill, outline or center dot). Kind 0 is the clear fill with a faint sapphire tint;
-// kinds 1, 2 and 3 are outline or center dot pixels whose edge faces up or left (catching light), down or
-// right (in shade), or along the other diagonal.
-inline void glassMatrix(float (&m)[5][5],int kind) {
-    const float gain[4][3]={{.96f,.99f,1.05f},{.58f,.58f,.58f},{.5f,.5f,.5f},{.8f,.8f,.8f}};
-    const float lift[4][3]={{.02f,.02f,.02f},{.41f,.42f,.45f},{-.01f,0,.03f},{.11f,.12f,.15f}};
-    for (auto& row:m) for (float& v:row) v=0;
-    for (int j=0;j<3;++j) { m[j][j]=gain[kind][j]; m[4][j]=lift[kind][j]; }
+// Clear glass transmits the sampled scene with the same faint tint on every edge.
+inline void glassMatrix(float (&m)[5][5]) {
+    const float gain[3]={.96f,.99f,1.05f};
+    for(auto& row:m) for(float& v:row)v=0;
+    for(int j=0;j<3;++j){m[j][j]=gain[j];m[4][j]=.02f;}
     m[3][3]=m[4][4]=1;
 }
 // Outward Sobel normal of the local silhouette, quantized to one source pixel.
 constexpr int GlassWindows=9;
 constexpr int GlassDirections[GlassWindows][2]={{-1,-1},{0,-1},{1,-1},{-1,0},{0,0},{1,0},{-1,1},{0,1},{1,1}};
-constexpr int GlassKind[GlassWindows]={1,1,3,1,0,2,3,2,2};
 inline int glassRim(const unsigned char* grid,int w,int h,int x,int y) {
     int nx=0,ny=0;
     for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx) {
@@ -262,7 +258,7 @@ inline int glassRim(const unsigned char* grid,int w,int h,int x,int y) {
 }
 // Layer: 0 fill, 1 outline, 2 center dot.
 inline void matrix(const Preset& c, float (&m)[5][5], int layer) {
-    if ((layer==0&&c.fill[2]==2)||(layer==1&&c.customOutline==2)||(layer==2&&c.centerMode==2)) { glassMatrix(m,layer==0?0:3); return; }
+    if ((layer==0&&c.fill[2]==2)||(layer==1&&c.customOutline==2)||(layer==2&&c.centerMode==2)) { glassMatrix(m); return; }
     for (auto& row:m) for (float& v:row) v=0;
     const float lum[3]={.2126f,.7152f,.0722f};
     const int fillFilter[]={c.contrast,c.saturation,c.amount,c.bias[0],c.bias[1],c.bias[2]};

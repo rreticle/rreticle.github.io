@@ -651,11 +651,9 @@ function hueTurn(degrees){
  const lum=[.2126,.7152,.0722],[c,s]=turn(degrees);
  return [0,1,2].map(i=>{const cb=((i===2)-lum[i])/1.8556,cr=((i===0)-lum[i])/1.5748,red=1.5748*(s*cb+c*cr),blue=1.8556*(c*cb-s*cr);return [red,-(lum[0]*red+lum[2]*blue)/lum[1],blue]});
 }
-// Glass: 0 the clear fill (faint sapphire tint); 1, 2, 3 outline or center dot edges facing up or left (lit), down or right (shade), along the other diagonal.
-const GLASS_GAIN=[[.96,.99,1.05],[.58,.58,.58],[.5,.5,.5],[.8,.8,.8]],GLASS_LIFT=[[.02,.02,.02],[.41,.42,.45],[-.01,0,.03],[.11,.12,.15]];
-function glassMatrix(kind){const m=Array.from({length:5},()=>Array(5).fill(0));for(let j=0;j<3;j++){m[j][j]=GLASS_GAIN[kind][j];m[4][j]=GLASS_LIFT[kind][j]}m[3][3]=m[4][4]=1;return m}
+function glassMatrix(){return [[.96,0,0,0,0],[0,.99,0,0,0],[0,0,1.05,0,0],[0,0,0,1,0],[.02,.02,.02,0,1]]}
 // Sobel normal of the local silhouette. Flat glass samples the scene in place.
-const GLASS_DIRECTIONS=[[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]],GLASS_KIND=[1,1,3,1,0,2,3,2,2];
+const GLASS_DIRECTIONS=[[-1,-1],[0,-1],[1,-1],[-1,0],[0,0],[1,0],[-1,1],[0,1],[1,1]];
 function glassRim(rows,x,y){
  let nx=0,ny=0;
  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
@@ -672,7 +670,7 @@ function glassRim(rows,x,y){
 // layer: 0 fill, 1 outline, 2 center dot. Inverted brightness scaled by the tint, plus the scene's color
 // detail turned by the hue shift; with no tint and no shift this is the original filter.
 function colorMatrix(p,layer){
- if(layer===0&&p.fill?.[2]===2||layer===1&&p.outline[2]===2||layer===2&&p.centerFx?.mode===2)return glassMatrix(layer===0?0:3);
+ if(layer===0&&p.fill?.[2]===2||layer===1&&p.outline[2]===2||layer===2&&p.centerFx?.mode===2)return glassMatrix();
  const cx=p.centerFx,which=layer===1&&p.outlineFilter?1:layer===2&&cx?.filter?2:0;
  const f=which===1?p.outlineFilter:which===2?cx.filter:p.filter,e=p.extra?.[which]??[255,255,255,0];
  const [k,s,a,...bias]=f.map(v=>v/1000),tint=e.slice(0,3).map(v=>v/255),h=hueTurn(180+e[3]),lum=[.2126,.7152,.0722];
@@ -738,8 +736,8 @@ function draw(panOnly=false){
   const sx0=Math.max(0,x0-pad),sy0=Math.max(0,y0-pad),sx1=Math.min(W,x1+pad),sy1=Math.min(H,y1+pad);
   const sample=ctx.getImageData(sx0,sy0,sx1-sx0,sy1-sy0),fillMatrix=colorMatrix(p,0),outlineMatrix=colorMatrix(p,1),opacity=Math.floor((p.outline[0]*255+50)/100)/255;
   const at=(X,Y)=>{X=Math.min(sx1-1,Math.max(sx0,X));Y=Math.min(sy1-1,Math.max(sy0,Y));const n=((Y-sy0)*sample.width+(X-sx0))*4;return [sample.data[n],sample.data[n+1],sample.data[n+2]]};
-  const glass=[0,1,2,3].map(glassMatrix),dotRows=centerGlass?p.rows.map(r=>r.replace(/[^CBP]/g,'.')):null;
-  const mirror=(rows,x,y,sx,sy)=>{const key=glassRim(rows,x,y),[dx,dy]=GLASS_DIRECTIONS[key];return transform(glass[GLASS_KIND[key]],at(sx+dx*z,sy+dy*z))};
+  const glass=glassMatrix(),dotRows=centerGlass?p.rows.map(r=>r.replace(/[^CBP]/g,'.')):null;
+  const mirror=(rows,x,y,sx,sy)=>{const key=glassRim(rows,x,y),[dx,dy]=GLASS_DIRECTIONS[key];return transform(glass,at(sx-dx*z,sy-dy*z))};
   const cx=p.centerFx||{},centerFilter=cx.mode===1,centerMatrix=colorMatrix(p,2),onFill=cx.stack===1?stackedMatrix(p,0):centerMatrix,onOutline=cx.stack===1?stackedMatrix(p,1):centerMatrix,centerAlpha=Math.floor(((100-(cx.transparency||0))*255+50)/100)/255;
   for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++){
    let k=p.rows[y][x];if(k==='.')continue;
@@ -751,7 +749,7 @@ function draw(panOnly=false){
    const bg=at(sx,sy);
    if(cx.stack===2&&(k==='B'||k==='P')){
     const dot=centerGlass?mirror(dotRows,x,y,sx,sy):centerFilter?transform(centerMatrix,bg):p.center;
-    ctx.globalAlpha=centerAlpha;ctx.fillStyle='rgb('+dot.join(',')+')';ctx.fillRect(px,py,z,z);
+    ctx.globalAlpha=centerGlass?Math.ceil(centerAlpha*255/2)/255:centerAlpha;ctx.fillStyle='rgb('+dot.join(',')+')';ctx.fillRect(px,py,z,z);
     k=k==='B'?'I':'O';
    }
    let c;
@@ -760,7 +758,9 @@ function draw(panOnly=false){
    else if(outlineMode===1)c=p.outline.slice(3);
    else if(outlineMode===2)c=mirror(p.rows,x,y,sx,sy);
    else c=transform(outlineMatrix,bg);
-   ctx.globalAlpha=k==='O'?opacity:k==='I'?1-(p.fill?.[0]??0)/100:centerAlpha;ctx.fillStyle='rgb('+c.join(',')+')';ctx.fillRect(px,py,z,z);
+   const alpha=k==='O'?opacity:k==='I'?1-(p.fill?.[0]??0)/100:centerAlpha;
+   const refracted=k==='O'?outlineMode===2:k!=='I'&&centerGlass;
+   ctx.globalAlpha=refracted?Math.ceil(alpha*255/2)/255:alpha;ctx.fillStyle='rgb('+c.join(',')+')';ctx.fillRect(px,py,z,z);
   }
   ctx.globalAlpha=1;
  }

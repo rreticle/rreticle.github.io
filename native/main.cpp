@@ -212,10 +212,10 @@ static bool render() {
                 if (!used) continue;
                 HRGN shape=region([&](int p){return rim[p]==k;});
                 if (!shape) goto fail;
-                glassMatrix(effect.v,GlassKind[k]);
+                glassMatrix(effect.v);
                 Layer& l=layers[GlassBase[i]+k];
-                l.dx=GlassDirections[k][0]; l.dy=GlassDirections[k][1];
-                if (!makeLayer(l,x,y,alpha,shape,&effect,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
+                l.dx=-GlassDirections[k][0]; l.dy=-GlassDirections[k][1];
+                if (!makeLayer(l,x,y,(alpha+1)/2,shape,&effect,RGB(rgb[0],rgb[1],rgb[2]))) goto fail;
             }
             continue;
         }
