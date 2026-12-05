@@ -1,2 +1,2 @@
 203869f3de2e9cace93cd34bf563b004ca2e25f7512bf130a028300255dacbb1  rreticle.exe
-0d5878a2051d7cd179bbed3877de5a81565400cfef8fa05429de73d23a826dec  rreticle-source.zip
+88048c7c9d69981fefcd52c3bbf8911b4441ae27e2adda73a73ae4b027c7e84f  rreticle-source.zip

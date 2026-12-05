@@ -34,7 +34,7 @@ jobs:
                   def shape(name): page.locator('[data-shape="'+name+'"]').click()
                   def code(): return page.locator('#presetText').input_value()
                   def select_value(): return page.locator('#shape').input_value()
-                  for name in ['Cross','Wide cross','X','Line','T','T with dot','Right angle','Chevron','Dot','Square','Checker']:
+                  for name in ['Cross','Wide cross','X','Line','T','T with dot','Right angle','Chevron','Dot','Square','Checker','Lemniscate']:
                       shape(name)
                       assert select_value()==name,name
                       before=code()
