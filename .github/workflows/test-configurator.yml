@@ -45,11 +45,12 @@ jobs:
                       shape('Custom')
                       assert not page.locator('#customGrid').is_visible() and code()==before,name
                   shape('Cross')
-                  view=page.locator('#pixelViewport')
-                  def grid_dimensions():
-                      return view.evaluate('(v)=>[v.clientWidth,v.clientHeight,v.scrollWidth,v.scrollHeight]')
-                  frame=grid_dimensions()
-                  assert 0<frame[0]<=330 and frame[0]==frame[1] and frame[2:]==frame[:2]
+                  assert page.locator('#presetGrid,#pixelViewport').count()==0
+                  assert not page.locator('#customEditor').is_visible()
+                  boxes=page.locator('.shape-buttons button').evaluate_all('(bs)=>bs.map(b=>b.getBoundingClientRect().toJSON())')
+                  last=[b for b in boxes if b['top']==boxes[-1]['top']]
+                  group=page.locator('.shape-buttons').bounding_box()
+                  assert abs(last[0]['left']+last[-1]['right']-2*group['x']-group['width'])<2
                   assert page.locator('#zoom').input_value()=='1'
                   assert page.locator('[data-shape="Cross"]').evaluate("(b)=>getComputedStyle(b).backgroundImage").startswith('linear-gradient(')
                   page.locator('#length').fill('30')
