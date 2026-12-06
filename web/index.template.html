@@ -474,6 +474,14 @@ function base(){
  if(isMotif(sh)){
   const rows=resampleMotif(sh,num('motifScale')),w=rows[0].length,h=rows.length,x0=-Math.floor(w/2),y0=-Math.floor(h/2);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(rows[y][x]==='#')add(a,x0+x,y0+y);
+  if(sh==='Lemniscate'&&t>1){
+   // Stamp a round pixel brush along the original curve. Weight 1 keeps the authored mask.
+   const stroke=new Set(),lo=-Math.floor(t/2),shift=t%2?0:.5;
+   for(const [x,y] of coords(a))for(let dy=lo;dy<lo+t;dy++)for(let dx=lo;dx<lo+t;dx++){
+    if((dx+shift)**2+(dy+shift)**2<=t*t/4)add(stroke,x+dx,y+dy);
+   }
+   return rotateMask(stroke,rotation,-.5);
+  }
   return rotateMask(a,rotation,-.5);
  }
  if(sh==='Dot'){const size=Math.max(1,Math.min(16,num('dotSize'))),start=-Math.floor(size/2),center=start+(size-1)/2,r=size/2-.15;for(let y=start;y<start+size;y++)for(let x=start;x<start+size;x++)if((x-center)**2+(y-center)**2<=r*r)add(a,x,y);return a;}
@@ -687,7 +695,23 @@ const REFERENCE_WIDTH=1920;
 function previewZoom(){const cv=$('preview');
  if(canEditPattern())return Math.max(1,Math.floor(Math.min(cv.width,cv.height)/gridN));
  return Math.max(1,Math.min(Number(val('zoom')),Math.floor(cv.width/Math.max(1,current?.w||1)),Math.floor(cv.height/Math.max(1,current?.h||1))))}
-function sceneLayout(W,H,scene,unit=1){const scale=previewZoom()*REFERENCE_WIDTH/scene.width/unit,width=scene.width*scale,height=scene.height*scale;return {width,height,x:(W-width)*(1-panX)/2,y:(H-height)*(1-panY)/2}}
+// Zoom around the visible reticle's 1× center, including offsets and asymmetric masks.
+function previewCamera(p,W,H,z,editing){
+ const ox=Math.floor(p.w/2),oy=Math.floor(p.h/2);
+ let minX=p.w,minY=p.h,maxX=-1,maxY=-1;
+ for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++)if(p.rows[y][x]!=='.'){
+  minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+ }
+ const fx=p.x+(maxX<0?0:(minX+maxX+1)/2-ox),fy=p.y+(maxY<0?0:(minY+maxY+1)/2-oy);
+ const tx=editing?-p.x*z:Math.round((1-z)*fx),ty=editing?-p.y*z:Math.round((1-z)*fy);
+ return {tx,ty,left:Math.floor(W/2)+(p.x-ox)*z+tx,top:Math.floor(H/2)+(p.y-oy)*z+ty};
+}
+function sceneLayout(W,H,scene,z,camera){
+ const w=REFERENCE_WIDTH,h=w*scene.height/scene.width;
+ const x=(W-w)/2+panX*w/2,y=(H-h)/2+panY*h/2;
+ const cx=Math.floor(W/2),cy=Math.floor(H/2);
+ return {width:w*z,height:h*z,x:cx+(x-cx)*z+camera.tx,y:cy+(y-cy)*z+camera.ty};
+}
 function queuePan(){if(!panFrame)panFrame=requestAnimationFrame(()=>{panFrame=0;draw(true)})}
 function resetPan(){panX=0;panY=0;}
 function backdrop(ctx,W,H){
@@ -721,10 +745,14 @@ function draw(panOnly=false){
  const W=cv.width,H=cv.height,z=previewZoom();
  const ctx=cv.getContext('2d',{willReadFrequently:true});
  ctx.globalAlpha=1;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
- if(remotePicture){const scene=sceneLayout(W,H,remotePicture);ctx.fillStyle='#15171c';ctx.fillRect(0,0,W,H);ctx.drawImage(remotePicture,scene.x,scene.y,scene.width,scene.height)}else backdrop(ctx,W,H);
- // Center the edit camera on the design without changing its saved screen offset.
- const editing=canEditPattern(),cx=Math.floor(W/2),cy=Math.floor(H/2);
- const left=cx+((editing?0:p.x)-Math.floor(p.w/2))*z,top=cy+((editing?0:p.y)-Math.floor(p.h/2))*z;
+ const editing=canEditPattern(),cx=Math.floor(W/2),cy=Math.floor(H/2),camera=previewCamera(p,W,H,z,editing);
+ const {left,top}=camera;
+ ctx.fillStyle='#15171c';ctx.fillRect(0,0,W,H);
+ if(remotePicture){
+  const scene=sceneLayout(W,H,remotePicture,z,camera);ctx.drawImage(remotePicture,scene.x,scene.y,scene.width,scene.height);
+ }else{
+  ctx.save();ctx.translate(cx*(1-z)+camera.tx,cy*(1-z)+camera.ty);ctx.scale(z,z);backdrop(ctx,W,H);ctx.restore();
+ }
  if(editing){
   const grid=$('customGrid'),size=gridN*z;
   grid.style.left=(cx-size/2)*rect.width/W+'px';grid.style.top=(cy-size/2)*rect.height/H+'px';
@@ -771,7 +799,7 @@ function draw(panOnly=false){
 function syncSizeSliders(){for(const slider of document.querySelectorAll('[data-size-target]')){const id=slider.dataset.sizeTarget,field=$(id);slider.min=field.min;slider.max=field.max;slider.disabled=field.disabled;slider.value=id==='checkerDensity'?checkerCount(num('length'),num(id)):num(id);slider.style.setProperty('--progress',(100*(Number(slider.value)-Number(slider.min))/Math.max(1,Number(slider.max)-Number(slider.min)))+'%')}}
 // The center dot keeps the reticle's parity (odd with odd weights) so it always sits on the same center.
 function syncCenterParity(){const odd=val('shape')==='Dot'?num('dotSize')%2:num('thickness')%2;for(const id of ['cs','csSlider']){const e=$(id);e.min=odd?1:2;e.max=odd?7:8}const v=Number($('cs').value);if(v%2!==odd)$('cs').value=Math.min(Number($('cs').max),Math.max(Number($('cs').min),v+1));$('csSlider').value=$('cs').value}
-function ui(){syncCenterParity();let sh=val('shape'),custom=sh==='Custom',dot=sh==='Dot',motif=isMotif(sh),solid=['Dot','Square','Checker'].includes(sh)||motif,wide=sh==='Wide cross';$('lengthRow').hidden=dot||motif||custom;$('motifSizeRow').hidden=!motif;$('customSizeRow').hidden=!custom;$('customWidthRow').hidden=!custom;$('thicknessRow').hidden=solid||custom;$('checkerDensityRow').hidden=sh!=='Checker';$('checkerDensity').max=checkerMax(num('length'));if(Number(val('checkerDensity'))>Number($('checkerDensity').max))$('checkerDensity').value=$('checkerDensity').max;$('dotSizeRow').hidden=!dot;$('geometry').hidden=false;$('customSize').disabled=custom&&!resizeSource;$('customWidth').disabled=custom&&!resizeSource;$('fitRow').hidden=!fitEligible();$('rotateRow').hidden=custom;for(const b of document.querySelectorAll('[data-shape]'))b.setAttribute('aria-pressed',String(b.dataset.shape==='Custom'?canEditPattern():b.dataset.shape===sh));$('gap').min=0;$('gap').max=Math.max(Number($('gap').min),Math.min(15,(wide?wideHeight(num('length'),num('thickness')):num('length'))-1));$('gap').value=num('gap');$('gapRow').hidden=!GAP_SHAPES.includes(sh);$('rotationReset').textContent=(rotation*90)+'°';$('outlineFields').hidden=activeLayer!=='outline';$('ocRow').hidden=val('omode')!=='Custom';$('centerFields').hidden=activeLayer!=='center';$('cs').disabled=fitEligible()&&checked('fit');$('filterFields').hidden=false;syncFilterHint();syncMaskControls();$('ocHex').textContent=val('oc');$('ccHex').textContent=val('cc');syncSizeSliders();draw();}
+function ui(){syncCenterParity();let sh=val('shape'),custom=sh==='Custom',dot=sh==='Dot',motif=isMotif(sh),solid=['Dot','Square','Checker','Skull','Heart'].includes(sh),wide=sh==='Wide cross';$('lengthRow').hidden=dot||motif||custom;$('motifSizeRow').hidden=!motif;$('customSizeRow').hidden=!custom;$('customWidthRow').hidden=!custom;$('thicknessRow').hidden=solid||custom;$('checkerDensityRow').hidden=sh!=='Checker';$('checkerDensity').max=checkerMax(num('length'));if(Number(val('checkerDensity'))>Number($('checkerDensity').max))$('checkerDensity').value=$('checkerDensity').max;$('dotSizeRow').hidden=!dot;$('geometry').hidden=false;$('customSize').disabled=custom&&!resizeSource;$('customWidth').disabled=custom&&!resizeSource;$('fitRow').hidden=!fitEligible();$('rotateRow').hidden=custom||['Cross','X','Square','Dot','Checker'].includes(sh);for(const b of document.querySelectorAll('[data-shape]'))b.setAttribute('aria-pressed',String(b.dataset.shape==='Custom'?canEditPattern():b.dataset.shape===sh));$('gap').min=0;$('gap').max=Math.max(Number($('gap').min),Math.min(15,(wide?wideHeight(num('length'),num('thickness')):num('length'))-1));$('gap').value=num('gap');$('gapRow').hidden=!GAP_SHAPES.includes(sh);$('rotationReset').textContent=(rotation*90)+'°';$('outlineFields').hidden=activeLayer!=='outline';$('ocRow').hidden=val('omode')!=='Custom';$('centerFields').hidden=activeLayer!=='center';$('cs').disabled=fitEligible()&&checked('fit');$('filterFields').hidden=false;syncFilterHint();syncMaskControls();$('ocHex').textContent=val('oc');$('ccHex').textContent=val('cc');syncSizeSliders();draw();}
 let activeLayer='fill';
 function selectLayer(layer){activeLayer=layer;ui()}
 const ICONS={
@@ -1044,9 +1072,10 @@ panGallery.addEventListener('pointerdown',e=>{
 });
 panGallery.addEventListener('pointermove',e=>{
  if(!panPointer||panPointer.id!==e.pointerId||!remotePicture)return;
- const r=panGallery.getBoundingClientRect(),scene=sceneLayout(r.width,r.height,remotePicture,window.devicePixelRatio||1);
- panX=clampPan(panX+2*(e.clientX-panPointer.x)/Math.max(1,scene.width-r.width));
- panY=clampPan(panY+2*(e.clientY-panPointer.y)/Math.max(1,scene.height-r.height));
+ const cv=$('preview'),r=cv.getBoundingClientRect(),z=previewZoom();
+ const w=REFERENCE_WIDTH,h=w*remotePicture.height/remotePicture.width;
+ panX=clampPan(panX+2*(e.clientX-panPointer.x)*cv.width/(r.width*z*w));
+ panY=clampPan(panY+2*(e.clientY-panPointer.y)*cv.height/(r.height*z*h));
  panPointer.x=e.clientX;panPointer.y=e.clientY;queuePan();
 });
 function endPan(e){if(panPointer&&panPointer.id===e.pointerId){panPointer=null;panGallery.classList.remove('is-panning')}}

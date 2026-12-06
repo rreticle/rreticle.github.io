@@ -34,6 +34,33 @@ jobs:
                   def shape(name): page.locator('[data-shape="'+name+'"]').click()
                   def code(): return page.locator('#presetText').input_value()
                   def select_value(): return page.locator('#shape').input_value()
+                  shape('Lemniscate')
+                  assert page.locator('#thicknessSlider').is_visible()
+                  for size in range(6,31,2):
+                      page.locator('#motifScale').fill(str(size))
+                      counts=[]
+                      for weight in range(1,9):
+                          page.locator('#thickness').fill(str(weight))
+                          counts.append(page.evaluate('base().size'))
+                      assert all(a<b for a,b in zip(counts,counts[1:])),(size,counts)
+                  page.locator('#thickness').fill('1')
+                  page.locator('#motifScale').fill('10')
+                  # At every zoom, the same scene point and reticle center share the same viewport pixel.
+                  page.evaluate("""() => {
+                    const W=481,H=263,p={w:6,h:4,x:19,y:-14,rows:['......','..III.','...I..','......']};
+                    panX=.48;panY=-.32;
+                    const scene={width:1920,height:1080},sample=z=>{
+                      const c=previewCamera(p,W,H,z,false),s=sceneLayout(W,H,scene,z,c);
+                      const x=c.left+3.5*z,y=c.top+2*z;
+                      return [x,y,(x-s.x)/s.width,(y-s.y)/s.height];
+                    },ref=sample(1);
+                    for(const z of [2,4,6,8,12]){
+                      const a=sample(z);
+                      if(Math.abs(a[0]-ref[0])>.5||Math.abs(a[1]-ref[1])>.5||
+                         Math.abs(a[2]-ref[2])>1e-9||Math.abs(a[3]-ref[3])>1e-9)throw Error('Zoom anchor drift');
+                    }
+                    resetPan();
+                  }""")
                   for name in ['Cross','Wide cross','X','Line','T','T with dot','Right angle','Chevron','Dot','Square','Checker','Lemniscate']:
                       shape(name)
                       assert select_value()==name,name
