@@ -57,7 +57,9 @@ jobs:
                   before=code()
                   shape('Custom')
                   assert code()==before
-                  assert grid_dimensions()==frame
+                  assert page.locator('#previewGallery #customGrid').is_visible()
+                  assert page.locator('#finishCustom').is_visible()
+                  assert page.evaluate('previewZoom()')>1
                   assert page.locator('#customGrid button').count()==66*66
                   cell=page.locator('#customGrid button[data-x="2"][data-y="2"]')
                   cell.click()
@@ -66,8 +68,8 @@ jobs:
                   assert code()==before
                   page.locator('#redoCustom').click()
                   edited=code()
-                  shape('Custom')
-                  assert code()==edited
+                  page.locator('#finishCustom').click()
+                  assert code()==edited and page.locator('#zoom').input_value()=='1'
                   shape('Custom')
                   assert code()==edited
                   shape('Dot')
