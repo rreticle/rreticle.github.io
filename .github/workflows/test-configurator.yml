@@ -34,6 +34,23 @@ jobs:
                   def shape(name): page.locator('[data-shape="'+name+'"]').click()
                   def code(): return page.locator('#presetText').input_value()
                   def select_value(): return page.locator('#shape').input_value()
+                  shape('T')
+                  page.locator('#tab_center').click()
+                  page.evaluate("center.checked=true;fit.checked=true;ui()")
+                  page.locator('#cs').fill('3')
+                  assert not page.locator('#fit').is_checked()
+                  assert page.evaluate("maskBounds(layerSets().autoC).w")==3
+                  for turns in range(4):
+                      assert page.evaluate("""()=>{const b=maskBounds(base()),d=maskBounds(layerSets().autoC);
+                          return Math.abs((2*b.x0+b.w)-(2*d.x0+d.w))<=1 && Math.abs((2*b.y0+b.h)-(2*d.y0+d.h))<=1}""")
+                      page.locator('#rotate').click()
+                  page.evaluate("center.checked=false;fit.checked=true;ui()")
+                  page.locator('#tab_fill').click()
+                  shape('Checker')
+                  for size in range(2,31):
+                      page.locator('#length').fill(str(size))
+                      assert page.evaluate('maskBounds(base()).w')==2*size
+                  page.locator('#length').fill('6')
                   shape('Lemniscate')
                   assert page.locator('#thicknessSlider').is_visible()
                   for size in range(6,31,2):
