@@ -180,7 +180,7 @@ jobs:
                   shape('Custom')
                   page.locator('#tab_outline').click()
                   page.evaluate("outline.checked=false;ow.value=1;ui()")
-                  base_before=page.evaluate("[...customPixels]")
+                  base_before=page.evaluate("[...customPixels].sort()")
                   cell=page.locator('#customGrid button[data-x="20"][data-y="-20"]')
                   before=code()
                   cell.click()
@@ -194,7 +194,7 @@ jobs:
                   cell.click()
                   assert cell.get_attribute('aria-pressed')=='false'
                   page.locator('#undoCustom').click()
-                  assert cell.get_attribute('aria-pressed')=='true' and page.evaluate("[...customPixels]")==base_before
+                  assert cell.get_attribute('aria-pressed')=='true' and page.evaluate("[...customPixels].sort()")==base_before
                   page.locator('#tab_fill').click()
                   masks=page.evaluate("[...customLayers.outline].join(';')+'|'+[...customLayers.center].join(';')")
                   page.locator('#customWidth').fill('12')
