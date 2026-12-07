@@ -53,7 +53,8 @@ kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;backgro
 .note{margin:9px 0;font-size:10px}
 
 /* Header, with a pixel ruler under the wordmark: minor ticks every 4 px, major every 16 px, a violet center mark. */
-.bar{position:relative;background:var(--sub);border-bottom:1px solid var(--line)}
+html{scroll-padding-top:var(--bar-height,65px)}
+.bar{position:sticky;top:0;z-index:10;background:var(--sub);border-bottom:1px solid var(--line)}
 .header{display:flex;align-items:center;gap:14px;max-width:1600px;min-height:64px;margin:auto;padding:9px 24px}
 .header .spacer{flex:1}
 .brand{position:relative;display:flex;align-items:center;gap:10px;color:var(--fg);font-size:21px;font-weight:650;letter-spacing:-.75px;white-space:nowrap}
@@ -179,7 +180,7 @@ kbd{font:11px var(--mono);border:1px solid var(--line);border-radius:4px;backgro
 [data-layer=outline]{--layer:var(--layer-outline)}
 [data-layer=center]{--layer:var(--layer-center)}
 .layer-section{margin-top:11px;padding-top:11px}
-.layer-tabs{position:relative;z-index:1;display:flex;align-items:flex-end;gap:0;margin-bottom:-1px;padding:0}
+.layer-tabs{position:sticky;top:var(--bar-height,65px);z-index:4;background:var(--panel);display:flex;align-items:flex-end;gap:0;margin-bottom:-1px;padding:0}
 .layer-tab{position:relative;display:flex;align-items:center;flex:1 1 auto;min-width:0;height:36px;padding:0 7px 0 6px;border:1px solid transparent;border-bottom:0;border-radius:8px 8px 0 0;color:var(--muted)}
 .layer-tab:not(.is-active):hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
 .layer-tab:not(.is-active)+.layer-tab:not(.is-active)::before{content:"";position:absolute;left:-1px;top:10px;bottom:10px;width:1px;background:var(--line)}
@@ -304,12 +305,15 @@ textarea.code{display:block;width:100%;min-height:360px;padding:12px;border:0;bo
 @media (min-width:801px){
  .preview{width:calc(100% - 24px);max-height:clamp(220px,calc(100vh - 590px),520px);margin:10px auto;aspect-ratio:2.22;border-radius:3px}
  .workbench{overflow:clip}
- .workbench>.panel.right{position:sticky;top:0;align-self:start;min-height:0;max-height:100vh;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+ .workbench>.panel.right{position:sticky;top:var(--bar-height,65px);align-self:start;min-height:0;max-height:calc(100dvh - var(--bar-height,65px));scroll-padding-top:calc(var(--pinned-height,0px) + 36px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
  .sidebar-pinned{position:sticky;top:0;z-index:5;border-bottom:1px solid var(--line);background:var(--panel);box-shadow:0 6px 10px -8px #00000030}
+ .layer-tabs{top:var(--pinned-height,0px)}
  #settingsFields>.section:first-child{margin-top:0;border-top:0}
 }
-@media (min-width:801px) and (max-height:560px){
+@media (min-width:801px) and (max-height:625px){
  .sidebar-pinned{display:contents}
+ .layer-tabs{top:var(--action-height,0px)}
+ .workbench>.panel.right{scroll-padding-top:calc(var(--action-height,0px) + 36px)}
  .sidebar-pinned>.config-actionbar{position:sticky;top:0;z-index:5}
  #settingsFields>.section:first-child{border-top:1px solid var(--line)}
 }
@@ -330,7 +334,9 @@ textarea.code{display:block;width:100%;min-height:360px;padding:12px;border:0;bo
  .intro-after{font-size:13px}
  .workflow-strip{display:block;min-height:0;margin:5px 0 10px;font-size:11px}
  .workspace-title{display:block;margin-bottom:5px;font-size:16px}
- .workbench{grid-template-columns:minmax(0,1fr)}
+ .workbench{grid-template-columns:minmax(0,1fr);overflow:clip}
+ .workbench>.panel.right{overflow:clip}
+ #settingsFields :is(input,button,select,summary){scroll-margin-top:36px}
  .workbench .right{border-left:0;border-top:1px solid var(--line)}
  .preview{aspect-ratio:1.83}
  .previewtools{gap:6px}
@@ -1272,7 +1278,12 @@ function tab(){let name=location.hash.slice(1);
   loadConfig(args.get('config'),{w:param('w'),h:param('h'),layers:param('layers')});
   name='editor';
  }
- if(!['editor','source','help'].includes(name))name='editor';for(let n of ['editor','source','help'])$(n+'View').hidden=n!==name;for(let b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-selected',String(b.dataset.tab===name));if(name==='editor')draw()}
+ if(!['editor','source','help'].includes(name))name='editor';for(let n of ['editor','source','help'])$(n+'View').hidden=n!==name;// The header can wrap, and the pinned controls change height with the selected shape.
+for(const [selector,property] of [['.bar','--bar-height'],['.sidebar-pinned','--pinned-height'],['.config-actionbar','--action-height']]){
+ const el=document.querySelector(selector);
+ new ResizeObserver(()=>document.documentElement.style.setProperty(property,el.getBoundingClientRect().height+'px')).observe(el,{box:'border-box'});
+}
+for(let b of document.querySelectorAll('[data-tab]'))b.setAttribute('aria-selected',String(b.dataset.tab===name));if(name==='editor')draw()}
 for(let b of document.querySelectorAll('[data-tab]'))b.onclick=()=>{location.hash=b.dataset.tab;tab()};window.addEventListener('hashchange',tab);new ResizeObserver(()=>{if(!$('editorView').hidden)draw()}).observe($('preview').parentElement);
 function binaryDownload(b64,name,type){saveBytes(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),name,type)}
 function saveBytes(bytes,name,type){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}

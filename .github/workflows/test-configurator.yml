@@ -34,6 +34,24 @@ jobs:
                   def shape(name): page.locator('[data-shape="'+name+'"]').click()
                   def code(): return page.locator('#presetText').input_value()
                   def select_value(): return page.locator('#shape').input_value()
+                  # The selected section and layer stay visible in the page and sidebar scrollports.
+                  page.locator('#tab_outline').click()
+                  page.evaluate("""()=>{const details=document.querySelector('#outlineFields details');
+                      details.open=true;
+                      const sidebar=document.querySelector('.panel.right'),tabs=document.querySelector('.layer-tabs');
+                      if(innerWidth>800){
+                          window.scrollBy(0,sidebar.getBoundingClientRect().top-document.querySelector('.bar').offsetHeight);
+                          sidebar.scrollTop+=tabs.getBoundingClientRect().top-sidebar.getBoundingClientRect().top;
+                      }else window.scrollBy(0,tabs.getBoundingClientRect().top+80);
+                  }""")
+                  for selector in ['#tabEditor','#tab_outline']:
+                      assert page.locator(selector).evaluate("""el=>{
+                          const r=el.getBoundingClientRect();
+                          return el.getAttribute('aria-selected')==='true' && r.top>=0 && r.bottom<=innerHeight &&
+                              el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                      }"""),selector
+                  page.evaluate("""()=>{document.querySelector('#outlineFields details').open=false;
+                      document.querySelector('.panel.right').scrollTop=0;window.scrollTo(0,0)}""")
                   shape('T')
                   page.locator('#tab_center').click()
                   page.evaluate("center.checked=true;fit.checked=true;ui()")
