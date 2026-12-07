@@ -37,13 +37,19 @@ jobs:
                   shape('T')
                   page.locator('#tab_center').click()
                   page.evaluate("center.checked=true;fit.checked=true;ui()")
-                  page.locator('#cs').fill('3')
-                  assert not page.locator('#fit').is_checked()
-                  assert page.evaluate("maskBounds(layerSets().autoC).w")==3
-                  for turns in range(4):
-                      assert page.evaluate("""()=>{const b=maskBounds(base()),d=maskBounds(layerSets().autoC);
-                          return Math.abs((2*b.x0+b.w)-(2*d.x0+d.w))<=1 && Math.abs((2*b.y0+b.h)-(2*d.y0+d.h))<=1}""")
-                      page.locator('#rotate').click()
+                  for weight in [1,2,7,8]:
+                      page.locator('#thickness').fill(str(weight))
+                      low=1 if weight%2 else 2
+                      for size in [low+2,low+4,low+6,low]:
+                          page.evaluate("on=>{fit.checked=on;ui()}",size!=weight)
+                          page.locator('#cs').fill(str(size))
+                          assert not page.locator('#fit').is_checked()
+                          assert page.locator('#csSlider').get_attribute('step')=='2'
+                          for turns in range(4):
+                              assert page.evaluate("""([size,low])=>{const d=maskBounds(layerSets().autoC);
+                                  return d.w===size && d.h===size && 2*d.x0+size===2-low && d.x0===d.y0}""",[size,low])
+                              page.locator('#rotate').click()
+                  page.locator('#thickness').fill('1')
                   page.evaluate("center.checked=false;fit.checked=true;ui()")
                   page.locator('#tab_fill').click()
                   shape('Checker')
@@ -56,9 +62,11 @@ jobs:
                   for size in range(6,31,2):
                       page.locator('#motifScale').fill(str(size))
                       counts=[]
-                      for weight in range(1,9):
+                      for weight in range(1,int(page.locator('#thickness').get_attribute('max'))+1):
                           page.locator('#thickness').fill(str(weight))
                           counts.append(page.evaluate('base().size'))
+                          assert page.evaluate('maskBounds(base()).w')==size
+                          assert page.evaluate('()=>{const a=base();return coords(a).every(([x,y])=>has(a,-1-x,-1-y))}')
                       assert all(a<b for a,b in zip(counts,counts[1:])),(size,counts)
                   page.locator('#thickness').fill('1')
                   page.locator('#motifScale').fill('10')
@@ -68,7 +76,7 @@ jobs:
                     panX=.48;panY=-.32;
                     const scene={width:1920,height:1080},sample=z=>{
                       const c=previewCamera(p,W,H,z,false),s=sceneLayout(W,H,scene,z,c);
-                      const x=c.left+3.5*z,y=c.top+2*z;
+                      const x=c.left+3*z,y=c.top+2*z;
                       return [x,y,(x-s.x)/s.width,(y-s.y)/s.height];
                     },ref=sample(1);
                     for(const z of [2,4,6,8,12]){

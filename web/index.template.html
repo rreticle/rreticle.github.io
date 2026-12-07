@@ -446,6 +446,27 @@ function lemniscateRows(width){
  }
  return rows.map(row=>row.join(''));
 }
+// Mirror the middle row across the same pixel boundary as the even-width motif.
+function lemniscateMask(width,weight){
+ const rows=lemniscateRows(width),middle=Math.floor(rows.length/2);
+ rows.splice(middle,0,rows[middle]);
+ const halfWidth=width/2,halfHeight=rows.length/2,mask=new Set();
+ let maxWeight=1;
+ for(let x=0;x<halfWidth;x++){
+  const edge=rows.findIndex(row=>row[x]==='#');
+  if(edge<0)continue;
+  for(let y=edge;y<halfHeight;y++){
+   let distance=Infinity;
+   for(let dy=0;dy<halfHeight;dy++)for(let dx=0;dx<halfWidth;dx++)
+    if(rows[dy][dx]==='#')distance=Math.min(distance,(x-dx)**2+(y-dy)**2);
+   const level=1+Math.ceil(Math.sqrt(distance));
+   maxWeight=Math.max(maxWeight,level);
+   if(level<=weight)for(const px of [x-halfWidth,halfWidth-1-x])
+    for(const py of [y-halfHeight,halfHeight-1-y])add(mask,px,py);
+  }
+ }
+ return {mask,maxWeight};
+}
 function isMotif(name){return name==='Lemniscate'||!!motifMasks[name]}
 function resampleMotif(name,w){
  if(name==='Lemniscate')return lemniscateRows(w);
@@ -471,17 +492,10 @@ const GAP_SHAPES=['Cross','Wide cross','X','Line','T','T with dot'];
 function base(){
  const a=new Set(),sh=val('shape'),t=num('thickness'),l=num('length'),g=num('gap');
  if(sh==='Custom')return new Set(customPixels);
+ if(sh==='Lemniscate')return rotateMask(lemniscateMask(num('motifScale'),t).mask,rotation,-.5);
  if(isMotif(sh)){
   const rows=resampleMotif(sh,num('motifScale')),w=rows[0].length,h=rows.length,x0=-Math.floor(w/2),y0=-Math.floor(h/2);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(rows[y][x]==='#')add(a,x0+x,y0+y);
-  if(sh==='Lemniscate'&&t>1){
-   // Stamp a round pixel brush along the original curve. Weight 1 keeps the authored mask.
-   const stroke=new Set(),lo=-Math.floor(t/2),shift=t%2?0:.5;
-   for(const [x,y] of coords(a))for(let dy=lo;dy<lo+t;dy++)for(let dx=lo;dx<lo+t;dx++){
-    if((dx+shift)**2+(dy+shift)**2<=t*t/4)add(stroke,x+dx,y+dy);
-   }
-   return rotateMask(stroke,rotation,-.5);
-  }
   return rotateMask(a,rotation,-.5);
  }
  if(sh==='Dot'){const size=Math.max(1,Math.min(16,num('dotSize'))),start=-Math.floor(size/2),center=start+(size-1)/2,r=size/2-.15;for(let y=start;y<start+size;y++)for(let x=start;x<start+size;x++)if((x-center)**2+(y-center)**2<=r*r)add(a,x,y);return a;}
@@ -530,10 +544,8 @@ function layerSets(){
  const custom=val('shape')==='Custom',e=customEdits,a=base(),fit=fitEligible()&&checked('fit');
  const autoC=new Set(),autoO=new Set();
  if(checked('center')){
-  const size=fit?num('thickness'):num('cs');
-  const bounds=maskBounds(a);
-  const left=bounds?bounds.x0+Math.floor((bounds.w-size)/2):-Math.floor(size/2);
-  const top=bounds?bounds.y0+Math.floor((bounds.h-size)/2):-Math.floor(size/2);
+  const anchor=aimCenter(),size=centerSize(anchor,fit?num('thickness'):Number(val('cs')));
+  const left=anchor-(size-1)/2,top=left;
   for(let y=top;y<top+size;y++)for(let x=left;x<left+size;x++)add(autoC,x,y);
  }
  const c=new Set(autoC);
@@ -698,14 +710,10 @@ const REFERENCE_WIDTH=1920;
 function previewZoom(){const cv=$('preview');
  if(canEditPattern())return Math.max(1,Math.floor(Math.min(cv.width,cv.height)/gridN));
  return Math.max(1,Math.min(Number(val('zoom')),Math.floor(cv.width/Math.max(1,current?.w||1)),Math.floor(cv.height/Math.max(1,current?.h||1))))}
-// Zoom around the visible reticle's 1× center, including offsets and asymmetric masks.
+// Pixel coordinates refer to pixel centers. Canvas coordinates refer to their edges.
 function previewCamera(p,W,H,z,editing){
- const ox=Math.floor(p.w/2),oy=Math.floor(p.h/2);
- let minX=p.w,minY=p.h,maxX=-1,maxY=-1;
- for(let y=0;y<p.h;y++)for(let x=0;x<p.w;x++)if(p.rows[y][x]!=='.'){
-  minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
- }
- const fx=p.x+(maxX<0?0:(minX+maxX+1)/2-ox),fy=p.y+(maxY<0?0:(minY+maxY+1)/2-oy);
+ const ox=Math.floor(p.w/2),oy=Math.floor(p.h/2),center=aimCenter()+.5;
+ const fx=p.x+center,fy=p.y+center;
  const tx=editing?-p.x*z:Math.round((1-z)*fx),ty=editing?-p.y*z:Math.round((1-z)*fy);
  return {tx,ty,left:Math.floor(W/2)+(p.x-ox)*z+tx,top:Math.floor(H/2)+(p.y-oy)*z+ty};
 }
@@ -800,8 +808,28 @@ function draw(panOnly=false){
  }catch(e){console.error('Preview:',e)}
 }
 function syncSizeSliders(){for(const slider of document.querySelectorAll('[data-size-target]')){const id=slider.dataset.sizeTarget,field=$(id);slider.min=field.min;slider.max=field.max;slider.disabled=field.disabled;slider.value=id==='checkerDensity'?checkerCount(num('length'),num(id)):num(id);slider.style.setProperty('--progress',(100*(Number(slider.value)-Number(slider.min))/Math.max(1,Number(slider.max)-Number(slider.min)))+'%')}}
-// The center dot keeps the reticle's parity (odd with odd weights) so it always sits on the same center.
-function ui(){let sh=val('shape'),custom=sh==='Custom',dot=sh==='Dot',motif=isMotif(sh),solid=['Dot','Square','Checker','Skull','Heart'].includes(sh),wide=sh==='Wide cross';$('lengthRow').hidden=dot||motif||custom;$('motifSizeRow').hidden=!motif;$('customSizeRow').hidden=!custom;$('customWidthRow').hidden=!custom;$('thicknessRow').hidden=solid||custom;$('checkerDensityRow').hidden=sh!=='Checker';$('checkerDensity').max=checkerMax(num('length'));if(Number(val('checkerDensity'))>Number($('checkerDensity').max))$('checkerDensity').value=$('checkerDensity').max;$('dotSizeRow').hidden=!dot;$('geometry').hidden=false;$('customSize').disabled=custom&&!resizeSource;$('customWidth').disabled=custom&&!resizeSource;$('fitRow').hidden=!fitEligible();$('rotateRow').hidden=custom||['Cross','X','Square','Dot','Checker'].includes(sh);for(const b of document.querySelectorAll('[data-shape]'))b.setAttribute('aria-pressed',String(b.dataset.shape==='Custom'?canEditPattern():b.dataset.shape===sh));$('gap').min=0;$('gap').max=Math.max(Number($('gap').min),Math.min(15,(wide?wideHeight(num('length'),num('thickness')):num('length'))-1));$('gap').value=num('gap');$('gapRow').hidden=!GAP_SHAPES.includes(sh);$('rotationReset').textContent=(rotation*90)+'°';$('outlineFields').hidden=activeLayer!=='outline';$('ocRow').hidden=val('omode')!=='Custom';$('centerFields').hidden=activeLayer!=='center';if(fitEligible()&&checked('fit'))$('cs').value=num('thickness');$('filterFields').hidden=false;syncFilterHint();syncMaskControls();$('ocHex').textContent=val('oc');$('ccHex').textContent=val('cc');syncSizeSliders();draw();}
+function aimCenter(){
+ const sh=val('shape');
+ if(sh==='Custom')return customAnchor;
+ if(sh==='Dot')return num('dotSize')%2?0:-.5;
+ if(isMotif(sh)||['Square','Checker','X'].includes(sh))return -.5;
+ return num('thickness')%2?0:-.5;
+}
+function centerSize(anchor,value){
+ const min=anchor===0?1:2;
+ return min+2*Math.max(0,Math.min(3,Math.round((value-min)/2)));
+}
+function syncGeometrySizes(){
+ const weight=$('thickness');
+ weight.max=val('shape')==='Lemniscate'?Math.min(8,lemniscateMask(num('motifScale'),1).maxWeight):8;
+ weight.value=num('thickness');
+ const anchor=aimCenter(),min=anchor===0?1:2;
+ for(const id of ['cs','csSlider']){
+  const field=$(id);field.min=min;field.max=min+6;field.step=2;
+ }
+ $('cs').value=centerSize(anchor,fitEligible()&&checked('fit')?num('thickness'):Number(val('cs')));
+}
+function ui(){syncGeometrySizes();let sh=val('shape'),custom=sh==='Custom',dot=sh==='Dot',motif=isMotif(sh),solid=['Dot','Square','Checker','Skull','Heart'].includes(sh),wide=sh==='Wide cross';$('lengthRow').hidden=dot||motif||custom;$('motifSizeRow').hidden=!motif;$('customSizeRow').hidden=!custom;$('customWidthRow').hidden=!custom;$('thicknessRow').hidden=solid||custom;$('checkerDensityRow').hidden=sh!=='Checker';$('checkerDensity').max=checkerMax(num('length'));if(Number(val('checkerDensity'))>Number($('checkerDensity').max))$('checkerDensity').value=$('checkerDensity').max;$('dotSizeRow').hidden=!dot;$('geometry').hidden=false;$('customSize').disabled=custom&&!resizeSource;$('customWidth').disabled=custom&&!resizeSource;$('fitRow').hidden=!fitEligible();$('rotateRow').hidden=custom||['Cross','X','Square','Dot','Checker'].includes(sh);for(const b of document.querySelectorAll('[data-shape]'))b.setAttribute('aria-pressed',String(b.dataset.shape==='Custom'?canEditPattern():b.dataset.shape===sh));$('gap').min=0;$('gap').max=Math.max(Number($('gap').min),Math.min(15,(wide?wideHeight(num('length'),num('thickness')):num('length'))-1));$('gap').value=num('gap');$('gapRow').hidden=!GAP_SHAPES.includes(sh);$('rotationReset').textContent=(rotation*90)+'°';$('outlineFields').hidden=activeLayer!=='outline';$('ocRow').hidden=val('omode')!=='Custom';$('centerFields').hidden=activeLayer!=='center';$('filterFields').hidden=false;syncFilterHint();syncMaskControls();$('ocHex').textContent=val('oc');$('ccHex').textContent=val('cc');syncSizeSliders();draw();}
 let activeLayer='fill';
 function selectLayer(layer){activeLayer=layer;ui()}
 const ICONS={
@@ -868,6 +896,7 @@ const customEdits={outlineAdd:new Set(),outlineCut:new Set(),centerAdd:new Set()
 const editSets=()=>[customPixels,...Object.values(customEdits)];
 function clearEdits(){for(const set of Object.values(customEdits))set.clear()}
 // customFrame: a loaded drawing's own size, kept while the drawing fits it (see make).
+let customAnchor=-.5;
 let customEditing=false,customFitEligible=false,customFrame=null,resizeSource=null,resizeBefore=null;
 function fitEligible(){return val('shape')==='Custom'?customFitEligible:!['Dot','Square','Checker'].includes(val('shape'))&&!isMotif(val('shape'))}
 let gridStroke=null,lastCell=null,gridPointer=null,strokeBefore=null;
@@ -963,7 +992,7 @@ function resizeCustom(id){
 function finishCustomResize(){if(resizeBefore!==null){record(resizeBefore,true);resizeBefore=null;}}
 function toggleCustom(){
  if(val('shape')!=='Custom'){
-  const seed=base();customFitEligible=fitEligible();customFrame=null;
+  const seed=base();customAnchor=aimCenter();customFitEligible=fitEligible();customFrame=null;
   customPixels.clear();for(const key of seed)customPixels.add(key);clearEdits();
   buildPixelGrid();undoStack.length=0;redoStack.length=0;
   rotation=0;$('shape').value='Custom';customEditing=true;captureCustomSize();
@@ -1102,7 +1131,7 @@ function restoreGeometry(code){
   $('gap').min=0;
   ['fill','outline','center','fit'].forEach((id,i)=>$(id).checked=saved.checks[i]);
   rotation=saved.rotation;
-  return encodeConfig(make())===code;
+  syncGeometrySizes();return encodeConfig(make())===code;
  }catch{return false}
 }
 function populateConfig(p,w,h,layers){
@@ -1145,6 +1174,8 @@ function loadDrawing(rows,w,h,present){
  const fx=Math.floor(w/2),fy=Math.floor(h/2),fill=new Set(),outline=new Set(),center=new Set();
  rows.forEach((row,y)=>[...row].forEach((k,x)=>{const key=(x-fx)+','+(y-fy);if('IB'.includes(k))fill.add(key);if('OP'.includes(k))outline.add(key);if('CBP'.includes(k))center.add(key)}));
  $('shape').value='Custom';rotation=0;customEditing=false;customFitEligible=false;customFrame={w,h};
+ customAnchor=w%2&&h%2?0:-.5;
+ syncGeometrySizes();
  customPixels.clear();for(const k of fill)customPixels.add(k);clearEdits();
  ['fill','outline','center'].forEach((id,i)=>$(id).checked=present[i]);
  const missing=(want,have)=>[...want].filter(k=>!have.has(k));
@@ -1184,11 +1215,11 @@ $('applyPaste').onclick=()=>loadConfig($('pasteText').value);$('cancelPaste').on
 const randomHistory=[];
 function designState(){
  const values={};for(const e of document.querySelectorAll('.right input,.right select'))if(e.id)values[e.id]=e.type==='checkbox'?e.checked:e.value;
- return {values,rotation,customFrame,customEditing,legacyCenterStack,pattern:snapshot()};
+ return {values,rotation,customAnchor,customFitEligible,customFrame,customEditing,legacyCenterStack,pattern:snapshot()};
 }
 function restoreDesign(d){
  for(const [id,v] of Object.entries(d.values)){const e=$(id);if(e){if(e.type==='checkbox')e.checked=v;else e.value=v}}
- rotation=d.rotation;customFrame=d.customFrame;customEditing=d.customEditing;legacyCenterStack=d.legacyCenterStack;
+ customAnchor=d.customAnchor;customFitEligible=d.customFitEligible;rotation=d.rotation;customFrame=d.customFrame;customEditing=d.customEditing;legacyCenterStack=d.legacyCenterStack;
  const lists=JSON.parse(d.pattern);editSets().forEach((set,i)=>{set.clear();for(const k of lists[i])set.add(k)});
  if(customEditing&&pixelButtons.length===0)buildPixelGrid();
  for(const b of pixelButtons)b.setAttribute('aria-pressed',String(has(customPixels,Number(b.dataset.x),Number(b.dataset.y))));
