@@ -56,7 +56,10 @@ jobs:
                   page.locator('#tab_center').click()
                   page.evaluate("center.checked=true;fit.checked=true;ui()")
                   for weight in [1,2,7,8]:
+                      page.locator('#tab_fill').click()
                       page.locator('#thickness').fill(str(weight))
+                      page.locator('#tab_center').click()
+                      assert page.locator('#geometry').is_hidden()
                       low=1 if weight%2 else 2
                       for size in [low+2,low+4,low+6,low]:
                           page.evaluate("on=>{fit.checked=on;ui()}",size!=weight)
@@ -64,9 +67,10 @@ jobs:
                           assert not page.locator('#fit').is_checked()
                           assert page.locator('#csSlider').get_attribute('step')=='2'
                           for turns in range(4):
-                              assert page.evaluate("""([size,low])=>{const d=maskBounds(layerSets().autoC);
+                              assert page.evaluate("""([size,low])=>{const d=maskBounds(layerSets().c);
                                   return d.w===size && d.h===size && 2*d.x0+size===2-low && d.x0===d.y0}""",[size,low])
                               page.locator('#rotate').click()
+                  page.locator('#tab_fill').click()
                   page.locator('#thickness').fill('1')
                   page.evaluate("center.checked=false;fit.checked=true;ui()")
                   page.locator('#tab_fill').click()
@@ -175,13 +179,27 @@ jobs:
                   page.evaluate("()=>{for(const id of ['fill','outline'])document.getElementById(id).checked=true;ui()}")
                   shape('Custom')
                   page.locator('#tab_outline').click()
-                  page.locator('#customGrid button[data-x="20"][data-y="-20"]').click()
-                  assert page.evaluate("customEdits.outlineAdd.has('20,-20')") and 'O' in ''.join(page.evaluate("current.rows"))
-                  x,y=page.evaluate("[...customPixels][0].split(',').map(Number)")
-                  page.locator(f'#customGrid button[data-x="{x}"][data-y="{y}"]').click()
-                  assert page.evaluate("customEdits.bare.size>0&&[...customEdits.bare].every(k=>customPixels.has(k))")
+                  page.evaluate("outline.checked=false;ow.value=1;ui()")
+                  base_before=page.evaluate("[...customPixels]")
+                  cell=page.locator('#customGrid button[data-x="20"][data-y="-20"]')
+                  before=code()
+                  cell.click()
+                  assert code()==before and cell.get_attribute('aria-pressed')=='true'
+                  assert page.evaluate("!outline.checked && customLayers.outline.has('20,-20')")
+                  page.evaluate("outline.checked=true;ui()")
+                  assert code()!=before
+                  cell.click()
+                  assert cell.get_attribute('aria-pressed')=='true'
+                  page.locator('#eraseBrush').click()
+                  cell.click()
+                  assert cell.get_attribute('aria-pressed')=='false'
                   page.locator('#undoCustom').click()
-                  assert page.evaluate("customEdits.bare.size===0")
+                  assert cell.get_attribute('aria-pressed')=='true' and page.evaluate("[...customPixels]")==base_before
+                  page.locator('#tab_fill').click()
+                  masks=page.evaluate("[...customLayers.outline].join(';')+'|'+[...customLayers.center].join(';')")
+                  page.locator('#customWidth').fill('12')
+                  assert page.evaluate("[...customLayers.outline].join(';')+'|'+[...customLayers.center].join(';')")==masks
+                  page.locator('#drawBrush').click()
                   # A config no preset reproduces loads as an editable Custom drawing with its code unchanged.
                   drawn='rr4:AVAVH0H0QaAAPoJ_GkL4AlAAACCmB9DVD_BAAAAAAAAAAAAAAAABOEPoPoH0H0H0ABAAAAAAAAOEPoPoH0HwH0D_D_D_AAD_D_D_AAD_D_D_AAJWJIUKUJIWJJJJJJJJJJJJJJJJDddUAUSoSUAdKdJUKUJIUKUJIUKUJIUKUJIWJJJJJJJJJG'
                   page.evaluate("localStorage.clear()")
